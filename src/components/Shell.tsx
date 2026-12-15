@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useYard } from "../store";
+import { InstallBanner } from "./InstallBanner";
 
 function Mark() {
   return (
@@ -25,11 +26,12 @@ export function BootScreen({ message, onRetry }: { message?: string; onRetry?: (
   );
 }
 
-function Icon({ name }: { name: "home" | "check" | "list" }) {
+function Icon({ name }: { name: "home" | "check" | "list" | "plans" }) {
   const paths = {
     home: "M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-5H10v5H5a1 1 0 0 1-1-1z",
     check: "M8 4h8a2 2 0 0 1 2 2v14l-6-3-6 3V6a2 2 0 0 1 2-2z",
     list: "M5 7h14M5 12h14M5 17h10",
+    plans: "M5 5h14v14H5zM5 9h14M9 9v10",
   };
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="1.8" aria-hidden="true">
@@ -47,6 +49,8 @@ export function Shell() {
   const overview = pathname === "/";
   const inspect = pathname.startsWith("/inspect");
   const registers = pathname.startsWith("/registers") || pathname.startsWith("/inspections") || pathname.startsWith("/ncrs");
+  const plans = pathname.startsWith("/plans");
+  const settings = pathname.startsWith("/settings");
 
   useEffect(() => {
     if (!open) return;
@@ -78,9 +82,13 @@ export function Shell() {
             <NavLink to="/" end className={overview ? "active" : undefined}>Overview</NavLink>
             <NavLink to="/inspect/new" className={inspect ? "active" : undefined}>Inspect</NavLink>
             <NavLink to="/registers" className={registers ? "active" : undefined}>Registers</NavLink>
+            <NavLink to="/plans" className={plans ? "active" : undefined}>Plans</NavLink>
+            <NavLink to="/settings" className={settings ? "active" : undefined}>Settings</NavLink>
           </nav>
+          <Link className="header-settings" to="/settings">Settings</Link>
           <button type="button" className="header-reset" onClick={() => setOpen(true)}>Reset</button>
         </div>
+        <InstallBanner />
       </header>
       <main id="content">
         <Outlet />
@@ -97,6 +105,10 @@ export function Shell() {
         <NavLink to="/registers" className={registers ? "active" : undefined}>
           <Icon name="list" />
           Registers
+        </NavLink>
+        <NavLink to="/plans" className={plans ? "active" : undefined}>
+          <Icon name="plans" />
+          Plans
         </NavLink>
       </nav>
       {open ? (

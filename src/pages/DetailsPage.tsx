@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { DEFAULT_MANAGER, INSPECTION_TYPES, INSPECTORS, PROJECTS, SAMPLE_JOINT, projectById, typeById } from "../catalog";
+import { DEFAULT_MANAGER, INSPECTION_TYPES, INSPECTORS, SAMPLE_JOINT, typeById } from "../catalog";
 import { Page, useTitle } from "../components/Shell";
 import { todayInput } from "../format";
-import { detailErrors } from "../logic";
+import { detailErrors, sortProjects } from "../logic";
 import { useYard } from "../store";
-import type { DraftInput } from "../types";
+import type { DraftInput, ProjectSort } from "../types";
 
 const emptyForm = (): DraftInput => ({
   projectId: "",
@@ -22,7 +22,7 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
   useTitle(mode === "create" ? "New inspection" : "Inspection details");
   const { id } = useParams();
   const navigate = useNavigate();
-  const { inspections, createDraft, saveDraft } = useYard();
+  const { inspections, clients, projects, branding, createDraft, saveDraft, createClient, createProject, togglePin } = useYard();
   const existing = inspections.find((inspection) => inspection.id === id);
   const [form, setForm] = useState<DraftInput>(() =>
     existing
@@ -36,13 +36,52 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
           managerName: existing.managerName,
           inspectionDate: existing.inspectionDate,
         }
-      : emptyForm(),
+      : { ...emptyForm(), inspectorName: branding.inspectorName || INSPECTORS[0] || "" },
   );
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selectedType = typeById(form.typeId);
   const errors = detailErrors(form);
+  const [clientId, setClientId] = useState("");
+  const [sort, setSort] = useState<ProjectSort>("date");
+  const [clientName, setClientName] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [projectCode, setProjectCode] = useState("");
+  const [projectLocation, setProjectLocation] = useState("");
+  const visibleProjects = sortProjects(
+    projects.filter((project) => !clientId || project.clientId === clientId),
+    sort,
+  );
+
+  async function addClient() {
+    setError(null);
+    try {
+      const client = await createClient(clientName);
+      setClientId(client.id);
+      setClientName("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The client could not be saved.");
+    }
+  }
+
+  async function addProject() {
+    setError(null);
+    try {
+      const project = await createProject({
+        clientId,
+        name: projectName,
+        code: projectCode,
+        location: projectLocation,
+      });
+      patch({ projectId: project.id });
+      setProjectName("");
+      setProjectCode("");
+      setProjectLocation("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The project could not be saved.");
+    }
+  }
 
   if (mode === "edit" && !existing) return <Page narrow><h1 className="page-title">Record not found</h1></Page>;
   if (existing && existing.status === "submitted") return <Navigate to={`/inspections/${existing.id}`} replace />;
@@ -98,25 +137,77 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
           Fill a sample joint
         </button>
       ) : null}
-      <h2 className="section-label">Project</h2>
-      <div className="choice-grid" role="radiogroup" aria-label="Project">
-        {PROJECTS.map((project) => (
+      <h2 className="section-label">Client</h2>
+      <div className="choice-grid" role="radiogroup" aria-label="Client">
+        <button type="button" className={clientId === "" ? "choice is-on" : "choice"} onClick={() => setClientId("")} disabled={mode === "edit"}>
+          <strong>All clients</strong>
+          <p>Show every saved project.</p>
+        </button>
+        {clients.map((client) => (
           <button
-            key={project.id}
+            key={client.id}
             type="button"
             role="radio"
-            aria-checked={form.projectId === project.id}
-            data-testid={`project-${project.id}`}
-            className={form.projectId === project.id ? "choice is-on" : "choice"}
+            aria-checked={clientId === client.id}
+            data-testid={`client-${client.id}`}
+            className={clientId === client.id ? "choice is-on" : "choice"}
             disabled={mode === "edit"}
-            onClick={() => patch({ projectId: project.id })}
+            onClick={() => setClientId(client.id)}
           >
-            <span className="choice-kicker">{project.sector} · {project.code}</span>
-            <strong>{project.name}</strong>
-            <p>{project.client}. {project.location}.</p>
+            <strong>{client.name}</strong>
           </button>
         ))}
       </div>
+      {mode === "create" ? (
+        <div className="inline-add">
+          <input className="input" data-testid="new-client" placeholder="New client name" value={clientName} onChange={(event) => setClientName(event.target.value)} />
+          <button type="button" className="btn btn-navy" data-testid="save-client" onClick={() => void addClient()}>Save client</button>
+        </div>
+      ) : null}
+      <div className="sort-row">
+        <span>Sort projects</span>
+        <select className="select" data-testid="project-sort" value={sort} onChange={(event) => setSort(event.target.value as ProjectSort)}>
+          <option value="date">Date</option>
+          <option value="name">Name</option>
+          <option value="reference">Reference</option>
+        </select>
+      </div>
+      <h2 className="section-label">Project</h2>
+      <div className="choice-grid" role="radiogroup" aria-label="Project">
+        {visibleProjects.map((project) => (
+          <div key={project.id} className={form.projectId === project.id ? "choice is-on project-choice" : "choice project-choice"}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={form.projectId === project.id}
+              data-testid={`project-${project.id}`}
+              className="project-pick"
+              disabled={mode === "edit"}
+              onClick={() => {
+                patch({ projectId: project.id });
+                setClientId(project.clientId);
+              }}
+            >
+              <span className="choice-kicker">{project.pinned ? "Pinned · " : ""}{project.sector} · {project.code}</span>
+              <strong>{project.name}</strong>
+              <p>{project.client}. {project.location}.</p>
+            </button>
+            {mode === "create" ? (
+              <button type="button" className="pin" data-testid={`pin-${project.id}`} onClick={() => void togglePin(project.id)}>
+                {project.pinned ? "Unpin" : "Pin"}
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      {mode === "create" ? (
+        <div className="inline-add stack">
+          <input className="input" data-testid="new-project-name" placeholder="New project name" value={projectName} onChange={(event) => setProjectName(event.target.value)} />
+          <input className="input" data-testid="new-project-code" placeholder="Reference" value={projectCode} onChange={(event) => setProjectCode(event.target.value)} />
+          <input className="input" placeholder="Location" value={projectLocation} onChange={(event) => setProjectLocation(event.target.value)} />
+          <button type="button" className="btn btn-navy" data-testid="save-project" onClick={() => void addProject()}>Save project</button>
+        </div>
+      ) : null}
       <h2 className="section-label">Inspection type</h2>
       <div className="choice-grid" role="radiogroup" aria-label="Inspection type">
         {INSPECTION_TYPES.map((type) => (
@@ -205,7 +296,7 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
       ) : null}
       {error ? <div className="errors">{error}</div> : null}
       {mode === "edit" && existing ? (
-        <p className="lede">Project and inspection type stay with {projectById(existing.projectId)?.code}. Discard the draft to start a different one.</p>
+        <p className="lede">Project and inspection type stay with {projects.find((project) => project.id === existing.projectId)?.code}. Discard the draft to start a different one.</p>
       ) : null}
       <div className="actionbar">
         <div className="actionbar-inner">

@@ -6,6 +6,8 @@ import { Dashboard } from "./pages/Dashboard";
 import { DetailsPage } from "./pages/DetailsPage";
 import { InspectionDetail } from "./pages/InspectionDetail";
 import { NcrDetail } from "./pages/NcrDetail";
+import { PlansPage } from "./pages/PlansPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { Registers } from "./pages/Registers";
 import { ReviewPage } from "./pages/ReviewPage";
 import { useYard } from "./store";
@@ -33,6 +35,8 @@ function Gate() {
           <Route path="inspect/:id/review" element={<ReviewPage />} />
           <Route path="inspect/:id" element={<ChecklistPage />} />
           <Route path="registers/:tab?" element={<Registers />} />
+          <Route path="plans" element={<PlansPage />} />
+          <Route path="settings" element={<SettingsPage />} />
           <Route path="inspections/:id" element={<InspectionDetail />} />
           <Route path="ncrs/:id" element={<NcrDetail />} />
           <Route path="*" element={<NotFound />} />

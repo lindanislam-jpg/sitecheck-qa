@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
-import { formatDate } from "./format";
-import { isSignature, tally } from "./logic";
-import type { Inspection, InspectionType, Ncr, Project } from "./types";
+import { formatDate, localDate } from "./format";
+import { isOverdue, isSignature, tally } from "./logic";
+import type { Assignee, Branding, Inspection, InspectionType, Ncr, Priority, Project } from "./types";
 
 type RGB = [number, number, number];
 
@@ -16,6 +16,8 @@ const PASS: RGB = [15, 122, 74];
 const PASS_BG: RGB = [231, 246, 238];
 const FAIL: RGB = [180, 35, 24];
 const FAIL_BG: RGB = [253, 236, 235];
+const HIGH: RGB = [154, 52, 18];
+const LOW: RGB = [29, 79, 145];
 
 const MARGIN = 14;
 const WIDTH = 182;
@@ -84,14 +86,24 @@ function brandProducer(bytes: Uint8Array): Uint8Array {
   return copy;
 }
 
+function priorityColor(priority: Priority): RGB {
+  if (priority === "Immediate") return FAIL;
+  if (priority === "High") return HIGH;
+  if (priority === "Medium") return GOLD;
+  if (priority === "Low") return LOW;
+  return MUTED;
+}
+
 export async function buildReportPdf(input: {
   inspection: Inspection;
   project: Project;
   type: InspectionType;
   ncrs: Ncr[];
   photos: ReportPhoto[];
+  branding: Branding;
+  assignees: Assignee[];
 }): Promise<Blob> {
-  const { inspection, project, type, ncrs } = input;
+  const { inspection, project, type, ncrs, branding, assignees } = input;
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
   doc.setProperties({
     title: `${inspection.reportNumber} ${type.name}`,
@@ -124,29 +136,111 @@ export async function buildReportPdf(input: {
   const draw = (color: RGB) => doc.setDrawColor(color[0], color[1], color[2]);
   const ink = (color: RGB) => doc.setTextColor(color[0], color[1], color[2]);
 
+  let logo: { dataUrl: string; format: "PNG" | "JPEG"; width: number; height: number } | null = null;
+  if (branding.logo) {
+    try {
+      const dataUrl = await blobToDataUrl(branding.logo);
+      const props = doc.getImageProperties(dataUrl);
+      logo = { dataUrl, format: imageFormat(dataUrl), width: props.width, height: props.height };
+    } catch {
+      logo = null;
+    }
+  }
+
+  const placeLogo = (x: number, y: number, maxH: number) => {
+    if (!logo) return 0;
+    let height = maxH;
+    let width = height * (logo.width / Math.max(logo.height, 1));
+    if (width > 28) {
+      width = 28;
+      height = width * (logo.height / Math.max(logo.width, 1));
+    }
+    try {
+      doc.addImage(logo.dataUrl, logo.format, x, y, width, height);
+      return width;
+    } catch {
+      return 0;
+    }
+  };
+
   const drawBar = (): number => {
+    const company = pdfSafe(branding.companyName);
+    const address = pdfSafe(branding.address);
+    if (branding.design === "modern") {
+      fill(GOLD);
+      doc.rect(0, 0, 210, 3.2, "F");
+      const logoW = placeLogo(MARGIN, 8, 14);
+      const textX = MARGIN + (logoW ? logoW + 4 : 0);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(14);
+      ink(NAVY);
+      doc.text(company || "Slam Witness", textX, 14);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      ink(MUTED);
+      if (address) doc.text(address, textX, 19);
+      ink(GOLD);
+      doc.setFont("helvetica", "bold");
+      doc.text("Slam Witness", textX, 24);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      ink(NAVY);
+      doc.text(pdfSafe(inspection.reportNumber), 210 - MARGIN, 14, { align: "right" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      ink(MUTED);
+      doc.text(pdfSafe(project.code), 210 - MARGIN, 19, { align: "right" });
+      fill(GOLD);
+      doc.rect(MARGIN, 28, 28, 1.2, "F");
+      return 36;
+    }
+    if (branding.design === "compact") {
+      fill(NAVY);
+      doc.rect(0, 0, 210, 16, "F");
+      const logoW = placeLogo(6, 3, 10);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      ink(WHITE);
+      const title = company || "Slam Witness";
+      doc.text(title, 8 + (logoW ? logoW + 2 : 0), 7);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      ink(GOLD);
+      doc.text(address || "INSPECTION REPORT", 8 + (logoW ? logoW + 2 : 0), 12);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      ink(WHITE);
+      doc.text(pdfSafe(inspection.reportNumber), 210 - MARGIN, 8, { align: "right" });
+      doc.setFontSize(7);
+      ink(GOLD);
+      doc.text(pdfSafe(project.code), 210 - MARGIN, 12.5, { align: "right" });
+      return 22;
+    }
     fill(NAVY);
-    doc.rect(0, 0, 210, 24, "F");
+    doc.rect(0, 0, 210, 28, "F");
     fill(GOLD);
-    doc.rect(0, 24, 210, 1.5, "F");
+    doc.rect(0, 28, 210, 1.5, "F");
+    const logoW = placeLogo(8, 6, 16);
+    const textX = MARGIN + (logoW ? Math.max(0, logoW - 4) : 0);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
     ink(WHITE);
-    doc.text("Slam", MARGIN, 11);
+    doc.text("Slam", textX, 11);
     const wordmark = doc.getTextWidth("Slam");
     ink(GOLD);
-    doc.text("Witness", MARGIN + wordmark + 1.6, 11);
+    doc.text("Witness", textX + wordmark + 1.6, 11);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     ink(WHITE);
-    doc.text("INSPECTION REPORT", MARGIN, 17.5);
+    doc.text(company || "INSPECTION REPORT", textX, 17);
+    if (address) doc.text(address, textX, 22);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
     doc.text(pdfSafe(inspection.reportNumber), 210 - MARGIN, 11, { align: "right" });
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
-    doc.text(pdfSafe(project.code), 210 - MARGIN, 17.5, { align: "right" });
-    return 32;
+    doc.text(pdfSafe(project.code), 210 - MARGIN, 17, { align: "right" });
+    return 36;
   };
 
   const nextPage = () => {
@@ -370,17 +464,22 @@ export async function buildReportPdf(input: {
     for (const ncr of ncrs) {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
+      const assignee = assignees.find((entry) => entry.id === ncr.assigneeId);
+      const overdue = isOverdue(ncr, localDate(new Date()));
+      const meta = `${ncr.priority} · ${assignee ? assignee.name : "Unassigned"}${ncr.dueDate ? ` · due ${formatDate(ncr.dueDate)}` : ""}${overdue ? " · OVERDUE" : ""}`;
       const description = doc.splitTextToSize(pdfSafe(ncr.description), WIDTH - 10) as string[];
       const closeLines =
         ncr.status === "Closed" && ncr.closeNote
           ? (doc.splitTextToSize(pdfSafe(`Close-out: ${ncr.closeNote}`), WIDTH - 10) as string[])
           : [];
-      const height = 14 + description.length * 4.3 + (closeLines.length ? closeLines.length * 4.3 + 2 : 0);
+      const closeShot = embedded.find((photo) => photo.itemId === `close:${ncr.id}`);
+      const photoH = closeShot ? 32 : 0;
+      const height = 18 + description.length * 4.3 + (closeLines.length ? closeLines.length * 4.3 + 2 : 0) + photoH;
       need(height + 3);
       draw(LINE);
       doc.setLineWidth(0.25);
       doc.roundedRect(MARGIN, y, WIDTH, height, 1.4, 1.4, "S");
-      const accent = ncr.severity === "Critical" ? FAIL : ncr.severity === "Minor" ? MUTED : GOLD;
+      const accent = priorityColor(ncr.priority);
       fill(accent);
       doc.rect(MARGIN, y, 2.2, height, "F");
       doc.setFont("helvetica", "bold");
@@ -391,15 +490,27 @@ export async function buildReportPdf(input: {
       ink(ncr.status === "Open" ? FAIL : PASS);
       doc.text(ncr.status.toUpperCase(), MARGIN + WIDTH - 4, y + 6, { align: "right" });
       doc.setFont("helvetica", "bold");
+      ink(accent);
+      doc.text(pdfSafe(meta), MARGIN + 6, y + 11);
+      doc.setFont("helvetica", "bold");
       ink(INK);
-      doc.text(`${ncr.severity.toUpperCase()} / ${ncr.itemCode}`, MARGIN + 6, y + 11);
+      doc.text(`${ncr.severity.toUpperCase()} / ${ncr.itemCode}`, MARGIN + 6, y + 16);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
       ink(INK);
-      doc.text(description, MARGIN + 6, y + 16);
+      doc.text(description, MARGIN + 6, y + 21);
+      let cursor = y + 21 + description.length * 4.3;
       if (closeLines.length > 0) {
         ink(MUTED);
-        doc.text(closeLines, MARGIN + 6, y + 16 + description.length * 4.3);
+        doc.text(closeLines, MARGIN + 6, cursor);
+        cursor += closeLines.length * 4.3;
+      }
+      if (closeShot) {
+        try {
+          doc.addImage(closeShot.dataUrl, closeShot.format, MARGIN + 6, cursor, 28, 24);
+        } catch {
+          /* close-out photo stays on the record */
+        }
       }
       y += height + 3;
     }
@@ -425,7 +536,7 @@ export async function buildReportPdf(input: {
     {
       role: "Inspector",
       name: inspection.inspectorName,
-      signature: inspection.inspectorSignature,
+      signature: isSignature(inspection.inspectorSignature) ? inspection.inspectorSignature : branding.signature,
       when: formatDate(inspection.inspectionDate),
     },
     {
@@ -481,7 +592,7 @@ export async function buildReportPdf(input: {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     ink(MUTED);
-    doc.text("Slam Witness", MARGIN, 289);
+    doc.text(pdfSafe(branding.companyName) || "Slam Witness", MARGIN, 289);
     doc.text("Uncontrolled when printed", 105, 289, { align: "center" });
     doc.text(`Page ${page} of ${pages}`, 210 - MARGIN, 289, { align: "right" });
   }

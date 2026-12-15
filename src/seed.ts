@@ -1,12 +1,16 @@
-import { DEFAULT_MANAGER, typeById } from "./catalog";
+import { ASSIGNEES, CLIENTS, DEFAULT_BRANDING, DEFAULT_MANAGER, PROJECTS, typeById } from "./catalog";
 import { localDate } from "./format";
 import { atHour, startOfWeek, addDays } from "./logic";
-import type { Counters, Inspection, InspectionType, Ncr, Response } from "./types";
+import type { Assignee, Branding, Client, Counters, Inspection, InspectionType, Ncr, Project, Response } from "./types";
 
 export interface SeedData {
   inspections: Inspection[];
   ncrs: Ncr[];
   counters: Counters;
+  clients: Client[];
+  projects: Project[];
+  assignees: Assignee[];
+  branding: Branding;
 }
 
 function respond(type: InspectionType, overrides: Record<string, Partial<Response>>): Response[] {
@@ -17,6 +21,7 @@ function respond(type: InspectionType, overrides: Record<string, Partial<Respons
       verdict: extra.verdict ?? "pass",
       comment: extra.comment ?? "",
       severity: extra.severity ?? item.defaultSeverity,
+      priority: extra.priority ?? (extra.verdict === "fail" ? "Medium" : "N/A"),
       photoIds: extra.photoIds ?? [],
     };
   });
@@ -99,6 +104,7 @@ export function buildSeed(now: Date): SeedData {
         "wvi-05": {
           verdict: "fail",
           severity: "Major",
+          priority: "Medium",
           comment: "Cluster of surface pores at the stop end, about 12 mm across. Outside the visual acceptance level.",
         },
       }),
@@ -136,6 +142,7 @@ export function buildSeed(now: Date): SeedData {
         "wvi-08": {
           verdict: "fail",
           severity: "Minor",
+          priority: "Low",
           comment: "Arc strikes on the flange about 40 mm from the weld toe. The weld metal is sound. Strikes are not dressed.",
         },
         "wvi-10": {
@@ -180,6 +187,7 @@ export function buildSeed(now: Date): SeedData {
         "wvi-04": {
           verdict: "fail",
           severity: "Major",
+          priority: "Immediate",
           comment:
             "Continuous undercut along the vertical toe, about 180 mm long, visibly deeper than the Level C limit. The rest of the joint profile is acceptable.",
         },
@@ -200,10 +208,14 @@ export function buildSeed(now: Date): SeedData {
       description:
         "Surface defects. Cluster of surface pores at the stop end, about 12 mm across. Outside the visual acceptance level.",
       severity: "Major",
+      priority: "Medium",
+      assigneeId: "asg-niall",
+      dueDate: repairClosed,
       status: "Closed",
       raisedAt: atHour(repairDate, 9),
       closedAt: atHour(repairClosed, 15),
       closeNote: "Ground out and repaired under WJ-220-09R. Re-inspected on the repair and accepted.",
+      closePhotoId: null,
     },
     {
       id: "ncr-seed-arc",
@@ -217,10 +229,14 @@ export function buildSeed(now: Date): SeedData {
       description:
         "Slag, spatter and arc strikes. Arc strikes on the flange about 40 mm from the weld toe. The weld metal is sound. Strikes are not dressed.",
       severity: "Minor",
+      priority: "Low",
+      assigneeId: "asg-idris",
+      dueDate: localDate(addDays(now, 4)),
       status: "Open",
       raisedAt: atHour(arcDate, 14),
       closedAt: null,
       closeNote: "",
+      closePhotoId: null,
     },
     {
       id: "ncr-seed-undercut",
@@ -234,10 +250,14 @@ export function buildSeed(now: Date): SeedData {
       description:
         "Undercut. Continuous undercut along the vertical toe, about 180 mm long, visibly deeper than the Level C limit. The rest of the joint profile is acceptable.",
       severity: "Major",
+      priority: "Immediate",
+      assigneeId: "asg-maeve",
+      dueDate: localDate(addDays(now, -1)),
       status: "Open",
       raisedAt: atHour(today, 8),
       closedAt: null,
       closeNote: "",
+      closePhotoId: null,
     },
   ];
 
@@ -250,5 +270,9 @@ export function buildSeed(now: Date): SeedData {
       nextReport: 123,
       nextNcr: 44,
     },
+    clients: CLIENTS,
+    projects: PROJECTS,
+    assignees: ASSIGNEES,
+    branding: { ...DEFAULT_BRANDING },
   };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { projectById, typeById } from "../catalog";
+import { typeById } from "../catalog";
+import { PriorityBadge } from "../components/Priority";
 import { Page, useTitle } from "../components/Shell";
 import { SignaturePad } from "../components/SignaturePad";
 import { submitBlockers, tally } from "../logic";
@@ -11,7 +12,7 @@ export function ReviewPage() {
   useTitle("Review");
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const { inspections, saveDraft, submit } = useYard();
+  const { inspections, projects, saveDraft, submit } = useYard();
   const saved = inspections.find((inspection) => inspection.id === id);
   const [draft, setDraft] = useState<Inspection | null>(saved ?? null);
   const [busy, setBusy] = useState(false);
@@ -31,7 +32,7 @@ export function ReviewPage() {
   }
   if (saved.status === "submitted" && !leaving.current) return <Navigate to={`/inspections/${saved.id}`} replace />;
 
-  const project = projectById(draft.projectId);
+  const project = projects.find((entry) => entry.id === draft.projectId);
   const type = typeById(draft.typeId);
   if (!project || !type) return <Page narrow><h1 className="page-title">Record not found</h1></Page>;
 
@@ -80,6 +81,7 @@ export function ReviewPage() {
                 <div className="card-top">
                   <strong>{item.code} {item.title}</strong>
                   <span className={`pill pill-${(response?.severity ?? "Major").toLowerCase()}`}>{response?.severity}</span>
+                  {response ? <PriorityBadge priority={response.priority} /> : null}
                 </div>
                 <p className="clamp">{response?.comment}</p>
                 <Link className="text-link" to={`/inspect/${draft.id}#item-${item.id}`}>Edit this line</Link>

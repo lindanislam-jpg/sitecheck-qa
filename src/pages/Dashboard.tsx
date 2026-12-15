@@ -1,13 +1,14 @@
 import { Link } from "react-router-dom";
-import { projectById, typeById } from "../catalog";
-import { formatDate } from "../format";
-import { outcomeLabel, summarize } from "../logic";
+import { typeById } from "../catalog";
+import { PriorityBadge } from "../components/Priority";
+import { formatDate, todayInput } from "../format";
+import { isOverdue, outcomeLabel, summarize } from "../logic";
 import { useYard } from "../store";
 import { Page, useTitle } from "../components/Shell";
 
 export function Dashboard() {
   useTitle("Overview");
-  const { inspections, ncrs, removeDraft } = useYard();
+  const { inspections, ncrs, projects, removeDraft } = useYard();
   const summary = summarize(inspections, ncrs, new Date());
   const drafts = inspections
     .filter((inspection) => inspection.status === "draft")
@@ -34,7 +35,7 @@ export function Dashboard() {
         <Link className="btn btn-gold" to="/inspect/new" data-testid="start-inspection">Start inspection</Link>
       </div>
       {drafts.map((draft) => {
-        const project = projectById(draft.projectId);
+        const project = projects.find((entry) => entry.id === draft.projectId);
         const type = typeById(draft.typeId);
         return (
           <article className="draft-card" key={draft.id}>
@@ -55,6 +56,14 @@ export function Dashboard() {
           <span className="stat-note">{breakdown || "None open"}</span>
         </article>
         <article className="stat">
+          <strong className={`stat-value${summary.overdueNcrs > 0 ? " is-overdue" : ""}`}>{summary.overdueNcrs}</strong>
+          <span className="stat-label">Overdue</span>
+        </article>
+        <article className="stat">
+          <strong className="stat-value">{summary.closedNcrs}</strong>
+          <span className="stat-label">Closed</span>
+        </article>
+        <article className="stat">
           <strong className="stat-value">{summary.inspectionsThisWeek}</strong>
           <span className="stat-label">Inspections this week</span>
         </article>
@@ -72,11 +81,16 @@ export function Dashboard() {
           <h2>Open non-conformances</h2>
           {open.length === 0 ? <p className="empty">No open non-conformances.</p> : null}
           {open.slice(0, 5).map((ncr) => {
-            const project = projectById(ncr.projectId);
+            const project = projects.find((entry) => entry.id === ncr.projectId);
+            const overdue = isOverdue(ncr, todayInput());
             return (
               <Link className="panel-link" to={`/ncrs/${ncr.id}`} key={ncr.id}>
                 <strong>{ncr.number} · {ncr.severity}</strong>
-                <span>{project?.code} · {formatDate(ncr.raisedAt.slice(0, 10))}</span>
+                <span>
+                  <PriorityBadge priority={ncr.priority} /> {project?.code}
+                  {" · "}
+                  <span className={overdue ? "is-overdue" : undefined}>{ncr.dueDate ? formatDate(ncr.dueDate) : formatDate(ncr.raisedAt.slice(0, 10))}</span>
+                </span>
               </Link>
             );
           })}
@@ -86,7 +100,7 @@ export function Dashboard() {
           <h2>This week</h2>
           {week.length === 0 ? <p className="empty">No inspections submitted this week.</p> : null}
           {week.map((inspection) => {
-            const project = projectById(inspection.projectId);
+            const project = projects.find((entry) => entry.id === inspection.projectId);
             const type = typeById(inspection.typeId);
             return (
               <Link className="panel-link" to={`/inspections/${inspection.id}`} key={inspection.id}>
