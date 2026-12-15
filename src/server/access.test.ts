@@ -5,11 +5,12 @@ function cookieFrom(response: Response): string {
   return (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }
 
-async function call(path: string, body?: unknown, cookie = ""): Promise<Response> {
+async function call(path: string, body?: unknown, cookie = "", method?: string): Promise<Response> {
+  const verb = method ?? (body ? "POST" : "GET");
   return handleApi(new Request(`http://local/api/${path}`, {
-    method: body ? "POST" : "GET",
+    method: verb,
     headers: { "content-type": "application/json", cookie },
-    body: body ? JSON.stringify(body) : undefined,
+    body: verb === "GET" || body === undefined ? undefined : JSON.stringify(body),
   }), path);
 }
 
@@ -90,6 +91,12 @@ describe("company isolation", () => {
       locationName: "Factory record - Durban Plant 2",
     }, cookie);
     expect(project.status).toBe(201);
+    const projectBody = await project.json() as { id: string };
+    const shot = await call("photos", { projectId: projectBody.id, content: "a".repeat(40), name: "photo.jpg" }, cookie);
+    expect(shot.status).toBe(201);
+    const shotBody = await shot.json() as { id: string };
+    const caption = await call(`photos/${shotBody.id}`, { caption: "Undercut" }, cookie, "PATCH");
+    expect(caption.status).toBe(200);
     const hidden = await call("projects", undefined, otherCookie);
     const hiddenBody = await hidden.json() as { projects: unknown[] };
     expect(hiddenBody.projects).toHaveLength(0);
@@ -103,6 +110,10 @@ describe("company isolation", () => {
     expect(canceled.status).toBe(200);
     const after = await call("locations", { locationType: "Site", locationName: "Site record" }, cookie);
     expect(after.status).toBe(402);
+    const captionBlocked = await call(`photos/${shotBody.id}`, { caption: "Later" }, cookie, "PATCH");
+    expect(captionBlocked.status).toBe(402);
+    const deleteBlocked = await call(`photos/${shotBody.id}`, undefined, cookie, "DELETE");
+    expect(deleteBlocked.status).toBe(402);
   });
 
   it("slows repeated attempts from the same caller", () => {

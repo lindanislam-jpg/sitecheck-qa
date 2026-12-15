@@ -204,8 +204,8 @@ export async function handleApi(request: Request, path: string): Promise<Respons
     if (path === "photos" && method === "GET") return await listPhotoMeta(actor, request);
     if (path === "photos" && method === "POST") return await savePhoto(request, actor, sub);
     if (path.startsWith("photos/") && method === "GET") return await readPhoto(actor, path.split("/")[1] ?? "");
-    if (path.startsWith("photos/") && method === "PATCH") return await captionPhoto(request, actor, path.split("/")[1] ?? "");
-    if (path.startsWith("photos/") && method === "DELETE") return await deletePhoto(actor, path.split("/")[1] ?? "");
+    if (path.startsWith("photos/") && method === "PATCH") return await captionPhoto(request, actor, sub, path.split("/")[1] ?? "");
+    if (path.startsWith("photos/") && method === "DELETE") return await deletePhoto(actor, sub, path.split("/")[1] ?? "");
     if (path === "sync" && method === "POST") return await syncPush(request, actor, sub);
     if (path === "billing/checkout" && method === "POST") return await checkout(request, actor, sub);
     if (path === "billing/deactivate" && method === "POST") return await deactivate(actor);
@@ -652,14 +652,20 @@ async function listPhotoMeta(actor: Actor, request: Request): Promise<Response> 
   return json({ photos: rows });
 }
 
-async function captionPhoto(request: Request, actor: Actor, id: string): Promise<Response> {
+async function captionPhoto(request: Request, actor: Actor, sub: SubscriptionState, id: string): Promise<Response> {
+  const blocked = requireFull(sub);
+  if (blocked) return blocked;
+  if (actor.role === "client") return json({ error: "This role cannot change photos." }, 403);
   const body = await readJson(request);
   const rows = await sql("update photos set caption = $1 where id = $2 and company_id = $3 returning id", [text(body.caption, 200), id, actor.companyId]);
   if (!rows[0]) return json({ error: "Not found." }, 404);
   return json({ id });
 }
 
-async function deletePhoto(actor: Actor, id: string): Promise<Response> {
+async function deletePhoto(actor: Actor, sub: SubscriptionState, id: string): Promise<Response> {
+  const blocked = requireFull(sub);
+  if (blocked) return blocked;
+  if (actor.role === "client") return json({ error: "This role cannot change photos." }, 403);
   const rows = await sql("delete from photos where id = $1 and company_id = $2 returning id", [id, actor.companyId]);
   if (!rows[0]) return json({ error: "Not found." }, 404);
   return json({ id });
