@@ -1,2 +1,2 @@
 # sitecheck-qa
-SiteCheck QA - phone-first QA/QC inspection demo
+Slam SiteAudit. Phone-first QA/QC inspection demo.
