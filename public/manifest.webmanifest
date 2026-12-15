@@ -1,6 +1,6 @@
 {
-  "name": "Slam SiteAudit",
-  "short_name": "SiteAudit",
+  "name": "Slam Witness",
+  "short_name": "Witness",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#14213D",

@@ -64,7 +64,7 @@ function imageFormat(dataUrl: string): "PNG" | "JPEG" {
 
 function brandProducer(bytes: Uint8Array): Uint8Array {
   const original = `jsPDF ${jsPDF.version}`;
-  const label = "SiteAudit".padEnd(original.length, " ").slice(0, original.length);
+  const label = "Witness".padEnd(original.length, " ").slice(0, original.length);
   const from = new TextEncoder().encode(`/Producer (${original})`);
   const to = new TextEncoder().encode(`/Producer (${label})`);
   if (from.length !== to.length) return bytes;
@@ -96,8 +96,8 @@ export async function buildReportPdf(input: {
   doc.setProperties({
     title: `${inspection.reportNumber} ${type.name}`,
     subject: project.name,
-    author: pdfSafe(inspection.inspectorName) || "Slam SiteAudit",
-    creator: "Slam SiteAudit",
+    author: pdfSafe(inspection.inspectorName) || "Slam Witness",
+    creator: "Slam Witness",
     keywords: "inspection, NCR, QA",
   });
 
@@ -135,7 +135,7 @@ export async function buildReportPdf(input: {
     doc.text("Slam", MARGIN, 11);
     const wordmark = doc.getTextWidth("Slam");
     ink(GOLD);
-    doc.text("SiteAudit", MARGIN + wordmark + 1.6, 11);
+    doc.text("Witness", MARGIN + wordmark + 1.6, 11);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     ink(WHITE);
@@ -481,7 +481,7 @@ export async function buildReportPdf(input: {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     ink(MUTED);
-    doc.text("Slam SiteAudit", MARGIN, 289);
+    doc.text("Slam Witness", MARGIN, 289);
     doc.text("Uncontrolled when printed", 105, 289, { align: "center" });
     doc.text(`Page ${page} of ${pages}`, 210 - MARGIN, 289, { align: "right" });
   }
@@ -494,5 +494,5 @@ export async function buildReportPdf(input: {
 }
 
 export function reportFilename(inspection: Inspection, project: Project): string {
-  return `Slam-SiteAudit-${inspection.reportNumber}-${project.code}.pdf`;
+  return `Slam-Witness-${inspection.reportNumber}-${project.code}.pdf`;
 }
