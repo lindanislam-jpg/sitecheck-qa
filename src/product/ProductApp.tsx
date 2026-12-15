@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { INSPECTION_TYPES } from "../catalog";
 import { LOCATION_PRESETS } from "../location";
 import { buildReportPdf } from "../pdf";
@@ -15,6 +15,9 @@ type Session = {
   status: string;
   periodEnd: string | null;
   pilotReportType: string | null;
+  platformOwner?: boolean;
+  paymentUrl?: string;
+  account?: "Active" | "Pending";
 };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -80,10 +83,11 @@ function Landing() {
   );
 }
 
-async function startCheckout(navigate: ReturnType<typeof useNavigate>) {
-  const result = await api<{ url: string }>("billing/checkout", { method: "POST", body: "{}" });
-  if (result.url.startsWith("http")) window.location.assign(result.url);
-  else navigate(result.url);
+const PENDING_COPY = "Thanks, your payment is being confirmed. Your account will be activated shortly (usually within a few hours).";
+
+function openPayment(url: string, navigate: ReturnType<typeof useNavigate>) {
+  window.open(url, "_blank", "noopener,noreferrer");
+  navigate("/pending", { state: { paymentUrl: url } });
 }
 
 function Signup() {
@@ -94,8 +98,8 @@ function Signup() {
     const data = new FormData(event.currentTarget);
     setError("");
     try {
-      await api("auth/signup", { method: "POST", body: JSON.stringify(Object.fromEntries(data.entries())) });
-      await startCheckout(navigate);
+      const result = await api<{ paymentUrl: string }>("auth/signup", { method: "POST", body: JSON.stringify(Object.fromEntries(data.entries())) });
+      openPayment(result.paymentUrl, navigate);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Sign-up failed.");
     }
@@ -114,7 +118,7 @@ function Signup() {
           </select>
         </label>
         {error ? <div className="errors">{error}</div> : null}
-        <button className="btn btn-gold" type="submit" data-testid="signup-submit">Create account</button>
+        <button className="btn btn-gold" type="submit" data-testid="signup-submit">Pay now</button>
       </form>
     </Frame>
   );
@@ -228,52 +232,36 @@ function Join() {
 }
 
 function ChoosePlan() {
-  const navigate = useNavigate();
-  const [error, setError] = useState("");
-  async function pay() {
-    setError("");
-    try {
-      await startCheckout(navigate);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Checkout failed.");
-    }
-  }
   return (
     <Frame>
       <article className="plan">
         <h1 className="page-title">Slam Witness – €2,000 once-off, full access for your company</h1>
-        <p>One payment. The account stays active after Stripe confirms it.</p>
-        {error ? <div className="errors">{error}</div> : null}
-        <button className="btn btn-gold" type="button" data-testid="pay-now" onClick={() => void pay()}>Pay now</button>
+        <p>One payment. The account stays active after it is confirmed.</p>
+        <Link className="btn btn-gold" to="/signup" data-testid="pay-now">Pay now</Link>
       </article>
       <p className="muted"><a className="text-link" href="https://slamai.ie">Contact us</a></p>
     </Frame>
   );
 }
 
-function Checkout() {
-  const navigate = useNavigate();
-  const [error, setError] = useState("");
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    try {
-      await api("billing/local-complete", { method: "POST", body: JSON.stringify({ card: data.get("card") }) });
-      navigate("/app");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Payment failed.");
-    }
-  }
+function Pending() {
+  const location = useLocation();
+  const stateUrl = (location.state as { paymentUrl?: string } | null)?.paymentUrl ?? "";
+  const [url, setUrl] = useState(stateUrl);
+  const [owner, setOwner] = useState(false);
+  useEffect(() => {
+    void api<{ user: Session | null }>("auth/me").then((me) => {
+      if (me.user?.paymentUrl) setUrl(me.user.paymentUrl);
+      setOwner(Boolean(me.user?.platformOwner));
+    }).catch(() => undefined);
+  }, []);
   return (
     <Frame>
-      <h1 className="page-title">Checkout</h1>
-      <p className="lede">Stripe keys are not on this server yet, so this practice checkout activates the same €2,000 payment. Use card 4242 4242 4242 4242.</p>
-      <form className="stack" onSubmit={(event) => void submit(event)}>
-        <p className="kicker">€2,000 once-off</p>
-        <label className="field"><span>Card number</span><input className="input" name="card" data-testid="card-number" placeholder="4242 4242 4242 4242" required /></label>
-        {error ? <div className="errors">{error}</div> : null}
-        <button className="btn btn-gold" type="submit" data-testid="pay">Pay</button>
-      </form>
+      <p className="kicker">Pending payment</p>
+      <h1 className="page-title">Slam Witness</h1>
+      <p className="lede" data-testid="pending-note">{PENDING_COPY}</p>
+      {url ? <p><a className="text-link" href={url} target="_blank" rel="noopener noreferrer" data-testid="payment-link">Open the payment page</a></p> : null}
+      {owner ? <p><Link className="text-link" to="/admin">Company accounts</Link></p> : null}
     </Frame>
   );
 }
@@ -340,9 +328,10 @@ function Dashboard() {
   return (
     <Frame>
       <p className="kicker">{company?.name}</p>
-      <h1 className="page-title" data-testid="dashboard-title">{readonly ? "Pay to open the account" : `${company?.location_word || "Yard"} record`}</h1>
-      <p className="lede" data-testid="account-state">{readonly ? "Pay €2,000 once. After Stripe confirms it, access stays on." : "Slam Witness is active for this company."}</p>
-      {readonly ? <Link className="btn btn-gold" to="/choose-plan" data-testid="pay-now">Pay now</Link> : null}
+      <h1 className="page-title" data-testid="dashboard-title">{readonly ? (session.status === "pending" ? "Pending payment" : "Account not active") : `${company?.location_word || "Yard"} record`}</h1>
+      <p className="lede" data-testid="account-state">{readonly ? (session.status === "pending" ? PENDING_COPY : "This company account is not active.") : "Slam Witness is active for this company."}</p>
+      {readonly && session.paymentUrl ? <a className="btn btn-gold" href={session.paymentUrl} target="_blank" rel="noopener noreferrer" data-testid="pay-now">Pay now</a> : null}
+      {session.platformOwner ? <p><Link className="text-link" to="/admin" data-testid="admin-link">Company accounts</Link></p> : null}
       {error ? <div className="errors">{error}</div> : null}
       <h2 className="section-label">Locations</h2>
       {locations.map((location) => <p key={location.id}>{location.location_type} · {location.location_name}</p>)}
@@ -494,6 +483,48 @@ function Inspect() {
   );
 }
 
+function Admin() {
+  const [companies, setCompanies] = useState<Array<{ id: string; name: string; email: string; createdAt: string; account: "Active" | "Pending" }>>([]);
+  const [error, setError] = useState("");
+  async function load() {
+    const result = await api<{ companies: Array<{ id: string; name: string; email: string; createdAt: string; account: "Active" | "Pending" }> }>("admin/companies");
+    setCompanies(result.companies);
+  }
+  useEffect(() => {
+    void load().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not load companies."));
+  }, []);
+  async function setAccess(companyId: string, action: "activate" | "deactivate") {
+    setError("");
+    try {
+      await api("admin/companies", { method: "POST", body: JSON.stringify({ companyId, action }) });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update the company.");
+    }
+  }
+  return (
+    <Frame>
+      <p className="kicker">Owner</p>
+      <h1 className="page-title">Company accounts</h1>
+      <p className="lede">Pending companies are waiting for the €2,000 payment. Active companies keep full access.</p>
+      {error ? <div className="errors">{error}</div> : null}
+      <div data-testid="admin-list">
+        {companies.map((company) => (
+          <article className="admin-row" key={company.id} data-testid={`company-${company.id}`}>
+            <strong>{company.name}</strong>
+            <span className={company.account === "Active" ? "badge badge-low" : "badge badge-medium"} data-testid={`status-${company.id}`}>{company.account}</span>
+            <span>{company.email}</span>
+            <span>{new Date(company.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+            <button className="btn btn-gold" type="button" data-testid={`${company.account === "Active" ? "deactivate" : "activate"}-${company.id}`} onClick={() => void setAccess(company.id, company.account === "Active" ? "deactivate" : "activate")}>
+              {company.account === "Active" ? "Deactivate" : "Activate"}
+            </button>
+          </article>
+        ))}
+      </div>
+    </Frame>
+  );
+}
+
 function Privacy() {
   return (
     <Frame>
@@ -538,7 +569,8 @@ export function ProductApp() {
       <Route path="/reset" element={<Reset />} />
       <Route path="/join" element={<Join />} />
       <Route path="/choose-plan" element={<ChoosePlan />} />
-      <Route path="/checkout" element={<Checkout />} />
+      <Route path="/pending" element={<Pending />} />
+      <Route path="/admin" element={<Admin />} />
       <Route path="/app" element={<Dashboard />} />
       <Route path="/inspect" element={<Inspect />} />
       <Route path="/privacy" element={<Privacy />} />

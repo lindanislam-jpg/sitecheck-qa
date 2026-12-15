@@ -874,6 +874,15 @@ main {
   font-size: 13px;
 }
 
+.admin-row {
+  display: grid;
+  gap: 6px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-row .btn { justify-self: start; min-width: 140px; }
+
 .badge {
   display: inline-flex;
   align-items: center;

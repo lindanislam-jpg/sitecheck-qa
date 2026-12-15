@@ -15,8 +15,12 @@ import {
 import {
   OFFER,
   accessMode,
+  accountLabel,
   addDays,
+  companyIdFromStripeObject,
   emptySubscription,
+  isPlatformOwner,
+  paymentLinkFor,
   reduceBilling,
   stripeMode,
   type SubscriptionState,
@@ -131,6 +135,9 @@ function publicUser(actor: Actor, sub: SubscriptionState) {
     status: sub.status,
     periodEnd: sub.periodEnd,
     pilotReportType: sub.pilotReportType,
+    platformOwner: isPlatformOwner(actor.email),
+    paymentUrl: paymentLinkFor(actor.email, actor.companyId),
+    account: accountLabel(sub),
   };
 }
 
@@ -165,8 +172,9 @@ export async function handleApi(request: Request, path: string): Promise<Respons
     if (path === "billing/checkout" && method === "POST") return checkout(request, actor, sub);
     if (path === "billing/deactivate" && method === "POST") return deactivate(actor);
     if (path === "billing/status" && method === "GET") return json({ subscription: publicUser(actor, sub) });
-    if (path === "billing/local-complete" && method === "POST") return localComplete(request, actor);
     if (path === "billing/confirm" && method === "POST") return confirmCheckout(request, actor);
+    if (path === "admin/companies" && method === "GET") return listAdminCompanies(actor);
+    if (path === "admin/companies" && method === "POST") return setCompanyAccess(request, actor);
     if (path === "export" && method === "GET") return exportCompany(actor);
     if (path === "export/databook" && method === "GET") return databook(actor, sub);
     if (path === "account/delete" && method === "POST") return deleteCompany(request, actor);
@@ -201,15 +209,16 @@ async function signup(request: Request): Promise<Response> {
     [userId, companyId, email, name, passwordHash],
   );
   await sql("insert into counters (company_id, next_report, next_ncr) values ($1,1,1)", [companyId]);
+  const pending: SubscriptionState = { ...emptySubscription(), status: "pending" };
   await sql(
-    "insert into subscriptions (company_id, plan, status) values ($1,'none','none')",
+    "insert into subscriptions (company_id, plan, status) values ($1,'none','pending')",
     [companyId],
   );
   const actor: Actor = { id: userId, companyId, email, name, role: "owner" };
   await audit(actor, companyId, "created", "company", companyId, { name: companyName });
   const token = await issueSession(userId);
   return json(
-    { user: publicUser(actor, emptySubscription()) },
+    { user: publicUser(actor, pending), paymentUrl: paymentLinkFor(email, companyId) },
     201,
     { "set-cookie": sessionCookie(token, 60 * 60 * 24 * 30) },
   );
@@ -513,13 +522,10 @@ async function syncPush(request: Request, actor: Actor, sub: SubscriptionState):
 async function checkout(request: Request, actor: Actor, sub: SubscriptionState): Promise<Response> {
   if (actor.role !== "owner" && actor.role !== "admin") return json({ error: "Only an owner or admin can pay." }, 403);
   const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
-  const publishable = process.env.STRIPE_PUBLISHABLE_KEY?.trim() ?? "";
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim() ?? "";
   const mode = stripeMode(key);
-  if (mode === "missing") {
-    return json({ url: "/checkout?local=1", local: true });
-  }
-  if (publishable && !publishable.startsWith(mode === "live" ? "pk_live_" : "pk_test_")) {
-    return json({ error: "The publishable key does not match the secret key mode." }, 400);
+  if (mode === "missing" || !webhookSecret) {
+    return json({ url: paymentLinkFor(actor.email, actor.companyId), mode: "link" });
   }
   const stripe = new Stripe(key);
   const price = await ensurePrice(stripe, mode);
@@ -540,8 +546,9 @@ async function checkout(request: Request, actor: Actor, sub: SubscriptionState):
     metadata: { companyId: actor.companyId, plan: "paid" },
     payment_intent_data: { receipt_email: actor.email },
     invoice_creation: { enabled: true },
+    client_reference_id: actor.companyId,
   });
-  return json({ url: session.url, publishableKey: publishable || null });
+  return json({ url: session.url });
 }
 
 async function ensurePrice(stripe: Stripe, mode: "test" | "live"): Promise<string> {
@@ -584,23 +591,6 @@ async function confirmCheckout(request: Request, actor: Actor): Promise<Response
   return json({ ok: true, access: accessMode(next), plan: next.plan });
 }
 
-async function localComplete(request: Request, actor: Actor): Promise<Response> {
-  const mode = stripeMode(process.env.STRIPE_SECRET_KEY?.trim() ?? "");
-  if (mode === "test" || mode === "live") {
-    return json({ error: "Use Stripe Checkout." }, 404);
-  }
-  const body = await readJson(request);
-  const card = text(body.card, 24).replace(/\s/g, "");
-  if (card !== "4242424242424242") return json({ error: "That test card was declined." }, 402);
-  const next = reduceBilling(await subscriptionOf(actor.companyId), {
-    type: "checkout.session.completed",
-    data: { object: { payment_status: "paid", status: "complete", customer: "local", metadata: { companyId: actor.companyId, plan: "paid" } } },
-  });
-  await saveSubscription(actor.companyId, next);
-  await audit(actor, actor.companyId, "subscribed", "subscription", actor.companyId, { plan: "paid", mode: "local" });
-  return json({ ok: true, access: accessMode(next), plan: next.plan });
-}
-
 async function deactivate(actor: Actor): Promise<Response> {
   if (actor.role !== "owner" && actor.role !== "admin") return json({ error: "Only an owner or admin can deactivate the company." }, 403);
   const current = await subscriptionOf(actor.companyId);
@@ -610,6 +600,53 @@ async function deactivate(actor: Actor): Promise<Response> {
   return json({ ok: true, access: accessMode(next) });
 }
 
+async function listAdminCompanies(actor: Actor): Promise<Response> {
+  if (!isPlatformOwner(actor.email)) return json({ error: "This screen is for the Slam Witness owner." }, 403);
+  const rows = await sql<{
+    id: string;
+    name: string;
+    created_at: string;
+    email: string;
+    plan: "none" | "paid";
+    status: string;
+  }>(
+    `select c.id, c.name, c.created_at, u.email, s.plan, s.status
+     from companies c
+     join users u on u.company_id = c.id and u.role = 'owner'
+     left join subscriptions s on s.company_id = c.id
+     order by c.created_at desc`,
+  );
+  return json({
+    companies: rows.map((row) => {
+      const sub: SubscriptionState = { ...emptySubscription(), plan: row.plan || "none", status: row.status || "pending" };
+      return {
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        createdAt: row.created_at,
+        account: accountLabel(sub),
+      };
+    }),
+  });
+}
+
+async function setCompanyAccess(request: Request, actor: Actor): Promise<Response> {
+  if (!isPlatformOwner(actor.email)) return json({ error: "This screen is for the Slam Witness owner." }, 403);
+  const body = await readJson(request);
+  const companyId = text(body.companyId, 80);
+  const action = text(body.action, 20);
+  if (action !== "activate" && action !== "deactivate") return json({ error: "Choose activate or deactivate." }, 400);
+  const companies = await sql("select id from companies where id = $1", [companyId]);
+  if (!companies[0]) return json({ error: "That company was not found." }, 404);
+  const current = await subscriptionOf(companyId);
+  const next: SubscriptionState = action === "activate"
+    ? { ...current, plan: "paid", status: "active", periodEnd: null }
+    : { ...current, status: "inactive" };
+  await saveSubscription(companyId, next);
+  await audit(actor, companyId, action === "activate" ? "activated" : "deactivated", "subscription", companyId, { by: actor.email });
+  return json({ ok: true, account: accountLabel(next) });
+}
+
 async function webhook(request: Request): Promise<Response> {
   const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim() ?? "";
@@ -617,14 +654,15 @@ async function webhook(request: Request): Promise<Response> {
   const stripe = new Stripe(key);
   const raw = await request.text();
   const event = stripe.webhooks.constructEvent(raw, request.headers.get("stripe-signature") ?? "", secret);
-  const object = event.data.object as { metadata?: { companyId?: string }; customer?: string };
-  const companyFromMeta = object.metadata?.companyId;
-  let companyId = companyFromMeta ?? "";
+  const object = event.data.object as { metadata?: { companyId?: string }; customer?: string; client_reference_id?: string };
+  let companyId = companyIdFromStripeObject(object as unknown as Record<string, unknown>);
   if (!companyId && typeof object.customer === "string") {
     const rows = await sql<{ company_id: string }>("select company_id from subscriptions where stripe_customer_id = $1", [object.customer]);
     companyId = rows[0]?.company_id ?? "";
   }
   if (!companyId) return json({ ok: true });
+  const exists = await sql("select id from companies where id = $1", [companyId]);
+  if (!exists[0]) return json({ ok: true });
   const next = reduceBilling(await subscriptionOf(companyId), event as unknown as { type: string; data: { object: Record<string, unknown> } });
   await saveSubscription(companyId, next);
   await audit(null, companyId, "billing", "subscription", companyId, { type: event.type, plan: next.plan, status: next.status });

@@ -14,7 +14,7 @@ async function call(path: string, body?: unknown, cookie = ""): Promise<Response
 }
 
 describe("company isolation", () => {
-  it("keeps each company's locations private and suspends access when a plan is canceled", async () => {
+  it("keeps each company's locations private until the owner activates the account", async () => {
     const signup = await call("auth/signup", {
       companyName: "Harth Fabrication",
       name: "Aoife Kernan",
@@ -23,6 +23,11 @@ describe("company isolation", () => {
       locationWord: "Factory",
     });
     expect(signup.status).toBe(201);
+    const signupBody = await signup.json() as { user: { companyId: string; status: string }; paymentUrl: string };
+    expect(signupBody.user.status).toBe("pending");
+    const payment = new URL(signupBody.paymentUrl);
+    expect(payment.searchParams.get("prefilled_email")).toBe("aoife@harth.example");
+    expect(payment.searchParams.get("client_reference_id")).toBe(signupBody.user.companyId);
     const cookie = cookieFrom(signup);
     const other = await call("auth/signup", {
       companyName: "Other Works",
@@ -32,11 +37,26 @@ describe("company isolation", () => {
       locationWord: "Plant",
     });
     const otherCookie = cookieFrom(other);
+    const owner = await call("auth/signup", {
+      companyName: "Slam Witness",
+      name: "Lindan",
+      email: "lindanislam@gmail.com",
+      password: "correct-horse",
+      locationWord: "Yard",
+    });
+    const ownerCookie = cookieFrom(owner);
 
     const blocked = await call("locations", { locationType: "Factory", locationName: "Factory record - Durban Plant 2" }, cookie);
     expect(blocked.status).toBe(402);
+    const refused = await call("admin/companies", undefined, cookie);
+    expect(refused.status).toBe(403);
 
-    const paid = await call("billing/local-complete", { card: "4242424242424242" }, cookie);
+    const listed = await call("admin/companies", undefined, ownerCookie);
+    expect(listed.status).toBe(200);
+    const listedBody = await listed.json() as { companies: Array<{ id: string; email: string; account: string }> };
+    expect(listedBody.companies.find((company) => company.email === "aoife@harth.example")?.account).toBe("Pending");
+
+    const paid = await call("admin/companies", { companyId: signupBody.user.companyId, action: "activate" }, ownerCookie);
     expect(paid.status).toBe(200);
 
     const created = await call("locations", { locationType: "Factory", locationName: "Factory record - Durban Plant 2" }, cookie);
@@ -60,7 +80,7 @@ describe("company isolation", () => {
     const joined = await call("invites/accept", { token, name: "Malik Okonkwo", password: "correct-horse" });
     expect(joined.status).toBe(201);
 
-    const canceled = await call("billing/deactivate", {}, cookie);
+    const canceled = await call("admin/companies", { companyId: signupBody.user.companyId, action: "deactivate" }, ownerCookie);
     expect(canceled.status).toBe(200);
     const after = await call("locations", { locationType: "Site", locationName: "Site record" }, cookie);
     expect(after.status).toBe(402);
