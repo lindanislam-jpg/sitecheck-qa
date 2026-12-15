@@ -36,7 +36,7 @@ describe("company isolation", () => {
     const blocked = await call("locations", { locationType: "Factory", locationName: "Factory record - Durban Plant 2" }, cookie);
     expect(blocked.status).toBe(402);
 
-    const paid = await call("billing/local-complete", { plan: "team", card: "4242424242424242" }, cookie);
+    const paid = await call("billing/local-complete", { card: "4242424242424242" }, cookie);
     expect(paid.status).toBe(200);
 
     const created = await call("locations", { locationType: "Factory", locationName: "Factory record - Durban Plant 2" }, cookie);
@@ -51,7 +51,7 @@ describe("company isolation", () => {
     expect(theirBody.locations).toHaveLength(0);
 
     const second = await call("locations", { locationType: "Workshop", locationName: "Workshop record - Bay 2" }, cookie);
-    expect(second.status).toBe(402);
+    expect(second.status).toBe(201);
 
     const invite = await call("invites", { email: "inspector@harth.example", role: "inspector" }, cookie);
     expect(invite.status).toBe(200);
@@ -60,7 +60,7 @@ describe("company isolation", () => {
     const joined = await call("invites/accept", { token, name: "Malik Okonkwo", password: "correct-horse" });
     expect(joined.status).toBe(201);
 
-    const canceled = await call("billing/cancel", {}, cookie);
+    const canceled = await call("billing/deactivate", {}, cookie);
     expect(canceled.status).toBe(200);
     const after = await call("locations", { locationType: "Site", locationName: "Site record" }, cookie);
     expect(after.status).toBe(402);

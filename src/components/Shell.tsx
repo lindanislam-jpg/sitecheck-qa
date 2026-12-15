@@ -81,16 +81,16 @@ export function Shell() {
     <div className="app">
       <a className="skip" href="#content">Skip to content</a>
       <header className="topbar">
-        <Link className="demo-banner" to="/plans">
-          Demo with sample data. See Plans to use Slam Witness on your projects.
-        </Link>
+        <a className="demo-banner" href="/signup">
+          Demo with sample data. Slam Witness is €2,000 once for your company.
+        </a>
         <div className="topbar-inner">
           <Link to="/" aria-label="Slam Witness overview"><Mark /></Link>
           <nav className="header-nav" aria-label="Primary">
             <NavLink to="/" end className={overview ? "active" : undefined}>Overview</NavLink>
             <NavLink to="/inspect/new" className={inspect ? "active" : undefined}>Inspect</NavLink>
             <NavLink to="/registers" className={registers ? "active" : undefined}>Registers</NavLink>
-            <NavLink to="/plans" className={plans ? "active" : undefined}>Plans</NavLink>
+            <NavLink to="/plans" className={plans ? "active" : undefined}>Buy</NavLink>
             <NavLink to="/settings" className={settings ? "active" : undefined}>Settings</NavLink>
           </nav>
           <Link className="header-settings" to="/settings">Settings</Link>
@@ -116,7 +116,7 @@ export function Shell() {
         </NavLink>
         <NavLink to="/plans" className={plans ? "active" : undefined}>
           <Icon name="plans" />
-          Plans
+          Buy
         </NavLink>
       </nav>
       {open ? (

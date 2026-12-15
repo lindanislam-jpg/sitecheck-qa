@@ -43,7 +43,7 @@ function Frame({ children }: { children: ReactNode }) {
             <span className="brand-name">Slam <span>Witness</span></span>
           </Link>
           <nav className="header-nav" aria-label="Account">
-            <Link to="/choose-plan">Plans</Link>
+            <Link to="/signup">Pay now</Link>
             <Link to="/app">Records</Link>
             <Link to="/demo">Demo</Link>
           </nav>
@@ -69,14 +69,21 @@ function Landing() {
         <Link className="btn btn-navy" to="/login">Sign in</Link>
         <Link className="btn btn-ghost" to="/demo">Try the demo</Link>
       </div>
-      <div className="plan-list">
-        <article className="plan"><h2>Team</h2><p className="plan-price">€450/month</p><p>One site, up to 15 users, checklists, PDFs and the NCR register.</p></article>
-        <article className="plan"><h2>Projects</h2><p className="plan-price">€950/month</p><p>Multiple sites, unlimited forms, client sign-off login and databook export.</p></article>
-        <article className="plan"><h2>Pilot</h2><p className="plan-price">€1,500 one-off</p><p>30 days' access to one report type, then choose a subscription.</p></article>
-        <article className="plan"><h2>Enterprise</h2><p className="plan-price">custom quote</p><p>Company single sign-on, links to your systems, dedicated setup.</p><a className="btn btn-gold" href="https://calendly.com/lindanislam/free-20-minute-call" target="_blank" rel="noopener noreferrer">Book a call</a></article>
-      </div>
+      <article className="plan">
+        <h2>Slam Witness – €2,000 once-off, full access for your company</h2>
+        <p className="plan-price">€2,000 once-off</p>
+        <p>Full access for your company. One payment, no subscription.</p>
+        <Link className="btn btn-gold" to="/signup">Pay now</Link>
+      </article>
+      <p className="muted"><a className="text-link" href="https://slamai.ie">Contact us</a></p>
     </Frame>
   );
+}
+
+async function startCheckout(navigate: ReturnType<typeof useNavigate>) {
+  const result = await api<{ url: string }>("billing/checkout", { method: "POST", body: "{}" });
+  if (result.url.startsWith("http")) window.location.assign(result.url);
+  else navigate(result.url);
 }
 
 function Signup() {
@@ -88,7 +95,7 @@ function Signup() {
     setError("");
     try {
       await api("auth/signup", { method: "POST", body: JSON.stringify(Object.fromEntries(data.entries())) });
-      navigate("/choose-plan");
+      await startCheckout(navigate);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Sign-up failed.");
     }
@@ -223,42 +230,35 @@ function Join() {
 function ChoosePlan() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
-  async function choose(plan: string) {
+  async function pay() {
     setError("");
     try {
-      if (plan === "enterprise") return;
-      const result = await api<{ url: string }>("billing/checkout", { method: "POST", body: JSON.stringify({ plan }) });
-      if (result.url.startsWith("http")) window.location.href = result.url;
-      else navigate(result.url);
+      await startCheckout(navigate);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Checkout failed.");
     }
   }
   return (
     <Frame>
-      <h1 className="page-title">Choose a plan</h1>
-      <p className="lede">No free trial. Access stays read-only until a plan is active.</p>
-      {error ? <div className="errors">{error}</div> : null}
-      <div className="plan-list">
-        <article className="plan"><h2>Team</h2><p className="plan-price">€450/month</p><p>One site, up to 15 users.</p><button className="btn btn-gold" type="button" data-testid="plan-team" onClick={() => void choose("team")}>Subscribe</button></article>
-        <article className="plan"><h2>Projects</h2><p className="plan-price">€950/month</p><p>Multiple sites, client sign-off and databook export.</p><button className="btn btn-gold" type="button" data-testid="plan-projects" onClick={() => void choose("projects")}>Subscribe</button></article>
-        <article className="plan"><h2>Pilot</h2><p className="plan-price">€1,500 one-off</p><p>30 days, one report type.</p><button className="btn btn-navy" type="button" data-testid="plan-pilot" onClick={() => void choose("pilot")}>Pay once</button></article>
-        <article className="plan"><h2>Enterprise</h2><p className="plan-price">custom quote</p><a className="btn btn-gold" href="https://calendly.com/lindanislam/free-20-minute-call">Book a call</a></article>
-      </div>
+      <article className="plan">
+        <h1 className="page-title">Slam Witness – €2,000 once-off, full access for your company</h1>
+        <p>One payment. The account stays active after Stripe confirms it.</p>
+        {error ? <div className="errors">{error}</div> : null}
+        <button className="btn btn-gold" type="button" data-testid="pay-now" onClick={() => void pay()}>Pay now</button>
+      </article>
+      <p className="muted"><a className="text-link" href="https://slamai.ie">Contact us</a></p>
     </Frame>
   );
 }
 
 function Checkout() {
-  const [params] = useSearchParams();
   const navigate = useNavigate();
   const [error, setError] = useState("");
-  const plan = params.get("plan") || "team";
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     try {
-      await api("billing/local-complete", { method: "POST", body: JSON.stringify({ plan, card: data.get("card"), reportType: "weld-visual" }) });
+      await api("billing/local-complete", { method: "POST", body: JSON.stringify({ card: data.get("card") }) });
       navigate("/app");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Payment failed.");
@@ -267,9 +267,9 @@ function Checkout() {
   return (
     <Frame>
       <h1 className="page-title">Checkout</h1>
-      <p className="lede">Stripe test keys are not on this server yet, so this practice checkout activates the same plan. Use card 4242 4242 4242 4242.</p>
+      <p className="lede">Stripe keys are not on this server yet, so this practice checkout activates the same €2,000 payment. Use card 4242 4242 4242 4242.</p>
       <form className="stack" onSubmit={(event) => void submit(event)}>
-        <p className="kicker">{plan}</p>
+        <p className="kicker">€2,000 once-off</p>
         <label className="field"><span>Card number</span><input className="input" name="card" data-testid="card-number" placeholder="4242 4242 4242 4242" required /></label>
         {error ? <div className="errors">{error}</div> : null}
         <button className="btn btn-gold" type="submit" data-testid="pay">Pay</button>
@@ -279,6 +279,7 @@ function Checkout() {
 }
 
 function Dashboard() {
+  const [params] = useSearchParams();
   const [session, setSession] = useState<Session | null>(null);
   const [company, setCompany] = useState<{ name?: string; location_word?: string } | null>(null);
   const [locations, setLocations] = useState<Array<{ id: string; location_type: string; location_name: string }>>([]);
@@ -302,7 +303,14 @@ function Dashboard() {
     setEvents(audit.events);
   }
 
-  useEffect(() => { void load().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not load.")); }, []);
+  useEffect(() => {
+    const sessionId = params.get("session_id");
+    const run = async () => {
+      if (sessionId) await api("billing/confirm", { method: "POST", body: JSON.stringify({ sessionId }) }).catch(() => undefined);
+      await load();
+    };
+    void run().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not load."));
+  }, [params]);
 
   async function addLocation(event: FormEvent) {
     event.preventDefault();
@@ -332,9 +340,9 @@ function Dashboard() {
   return (
     <Frame>
       <p className="kicker">{company?.name}</p>
-      <h1 className="page-title" data-testid="dashboard-title">{readonly ? "Choose a plan" : `${company?.location_word || "Yard"} record`}</h1>
-      <p className="lede">{readonly ? "Records are read-only until Team, Projects or Pilot is active." : `${session.plan} plan is active.`}</p>
-      {readonly ? <Link className="btn btn-gold" to="/choose-plan" data-testid="choose-plan">Choose a plan</Link> : null}
+      <h1 className="page-title" data-testid="dashboard-title">{readonly ? "Pay to open the account" : `${company?.location_word || "Yard"} record`}</h1>
+      <p className="lede" data-testid="account-state">{readonly ? "Pay €2,000 once. After Stripe confirms it, access stays on." : "Slam Witness is active for this company."}</p>
+      {readonly ? <Link className="btn btn-gold" to="/choose-plan" data-testid="pay-now">Pay now</Link> : null}
       {error ? <div className="errors">{error}</div> : null}
       <h2 className="section-label">Locations</h2>
       {locations.map((location) => <p key={location.id}>{location.location_type} · {location.location_name}</p>)}
@@ -362,20 +370,19 @@ function Dashboard() {
       ) : null}
       <h2 className="section-label">Audit</h2>
       {events.slice(0, 6).map((event, index) => <p key={index}>{event.actor_name} {event.action} {event.entity_type}</p>)}
-      {session.role === "owner" ? <div className="btn-row"><a className="btn btn-ghost" href="/api/export">Export company data</a><Link className="btn btn-ghost" to="/privacy">Privacy</Link>{session.plan === "projects" ? <a className="btn btn-ghost" href="/api/export/databook">Databook</a> : null}<CancelButton onDone={() => void load()} /></div> : null}
+      {session.role === "owner" ? <div className="btn-row"><a className="btn btn-ghost" href="/api/export">Export company data</a>{readonly ? null : <a className="btn btn-ghost" href="/api/export/databook">Databook</a>}<Link className="btn btn-ghost" to="/privacy">Privacy</Link>{readonly ? null : <DeactivateButton onDone={() => void load()} />}</div> : null}
     </Frame>
   );
 }
 
-function CancelButton({ onDone }: { onDone: () => void }) {
+function DeactivateButton({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
-  async function cancel() {
-    const result = await api<{ url?: string }>("billing/cancel", { method: "POST", body: "{}" });
-    if (result.url) window.location.href = result.url;
+  async function deactivate() {
+    await api("billing/deactivate", { method: "POST", body: "{}" });
     setOpen(false);
     onDone();
   }
-  return open ? <button className="btn btn-ghost" type="button" data-testid="confirm-cancel" onClick={() => void cancel()}>Confirm cancel</button> : <button className="btn btn-ghost" type="button" data-testid="cancel-plan" onClick={() => setOpen(true)}>Cancel plan</button>;
+  return open ? <button className="btn btn-ghost" type="button" data-testid="confirm-deactivate" onClick={() => void deactivate()}>Confirm deactivate</button> : <button className="btn btn-ghost" type="button" data-testid="deactivate" onClick={() => setOpen(true)}>Deactivate</button>;
 }
 
 function Inspect() {
