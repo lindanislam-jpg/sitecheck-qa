@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handleApi } from "./api";
+import { allowRate, handleApi } from "./api";
 
 function cookieFrom(response: Response): string {
   return (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
@@ -80,9 +80,20 @@ describe("company isolation", () => {
     const joined = await call("invites/accept", { token, name: "Malik Okonkwo", password: "correct-horse" });
     expect(joined.status).toBe(201);
 
+    const flooded = await call("sync", { ops: Array.from({ length: 21 }, () => ({ kind: "inspection", payload: {} })) }, cookie);
+    expect(flooded.status).toBe(413);
+    const photo = await call("photos", { inspectionId: "none", content: "x".repeat(1_800_001) }, cookie);
+    expect(photo.status).toBe(413);
+
     const canceled = await call("admin/companies", { companyId: signupBody.user.companyId, action: "deactivate" }, ownerCookie);
     expect(canceled.status).toBe(200);
     const after = await call("locations", { locationType: "Site", locationName: "Site record" }, cookie);
     expect(after.status).toBe(402);
+  });
+
+  it("slows repeated attempts from the same caller", () => {
+    const key = `test:${crypto.randomUUID()}`;
+    for (let i = 0; i < 3; i += 1) expect(allowRate(key, 3, 60_000)).toBe(true);
+    expect(allowRate(key, 3, 60_000)).toBe(false);
   });
 });

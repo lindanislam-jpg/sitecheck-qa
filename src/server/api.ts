@@ -43,10 +43,40 @@ function originOf(request: Request): string {
   return `${proto}://${host}`;
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (!text) return {};
-  const value = JSON.parse(text) as unknown;
+const rateHits = new Map<string, { count: number; reset: number }>();
+
+export function allowRate(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const hit = rateHits.get(key);
+  if (!hit || hit.reset <= now) {
+    rateHits.set(key, { count: 1, reset: now + windowMs });
+    if (rateHits.size > 2000) {
+      for (const [name, row] of rateHits) if (row.reset <= now) rateHits.delete(name);
+    }
+    return true;
+  }
+  hit.count += 1;
+  return hit.count <= limit;
+}
+
+function clientKey(request: Request): string {
+  return (request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local").trim().slice(0, 80) || "local";
+}
+
+function tooFast(request: Request, bucket: string, limit: number): Response | null {
+  if (allowRate(`${bucket}:${clientKey(request)}`, limit, 60 * 60 * 1000)) return null;
+  return json({ error: "Too many attempts. Wait a while and try again." }, 429);
+}
+
+async function readJson(request: Request, maxBytes = 32_000): Promise<Record<string, unknown>> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw Object.assign(new Error("That upload is too large."), { status: 413 });
+  }
+  const raw = await request.text();
+  if (raw.length > maxBytes) throw Object.assign(new Error("That upload is too large."), { status: 413 });
+  if (!raw) return {};
+  const value = JSON.parse(raw) as unknown;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object.");
   return value as Record<string, unknown>;
 }
@@ -147,48 +177,51 @@ export async function handleApi(request: Request, path: string): Promise<Respons
     return json({ error: "This request was refused." }, 403);
   }
   try {
-    if (path === "billing/webhook" && method === "POST") return webhook(request);
-    if (path === "auth/signup" && method === "POST") return signup(request);
-    if (path === "auth/login" && method === "POST") return login(request);
-    if (path === "auth/logout" && method === "POST") return logout(request);
-    if (path === "auth/forgot" && method === "POST") return forgot(request);
-    if (path === "auth/reset" && method === "POST") return resetPassword(request);
-    if (path === "auth/me" && method === "GET") return me(request);
-    if (path === "invites/accept" && method === "POST") return acceptInvite(request);
+    if (path === "billing/webhook" && method === "POST") return await webhook(request);
+    if (path === "auth/signup" && method === "POST") return await signup(request);
+    if (path === "auth/login" && method === "POST") return await login(request);
+    if (path === "auth/logout" && method === "POST") return await logout(request);
+    if (path === "auth/forgot" && method === "POST") return await forgot(request);
+    if (path === "auth/reset" && method === "POST") return await resetPassword(request);
+    if (path === "auth/me" && method === "GET") return await me(request);
+    if (path === "invites/accept" && method === "POST") return await acceptInvite(request);
     const actor = await actorFrom(request);
     if (!actor) return json({ error: "Sign in required." }, 401);
     const sub = await subscriptionOf(actor.companyId);
-    if (path === "invites" && method === "POST") return createInvite(request, actor, sub);
-    if (path === "invites" && method === "GET") return listInvites(actor);
-    if (path === "locations" && method === "GET") return listLocations(actor);
-    if (path === "locations" && method === "POST") return createLocation(request, actor, sub);
-    if (path === "inspections" && method === "GET") return listInspections(actor);
-    if (path === "inspections" && method === "POST") return saveInspection(request, actor, sub);
-    if (path.startsWith("inspections/") && method === "PATCH") return saveInspection(request, actor, sub, path.split("/")[1]);
-    if (path === "ncrs" && method === "POST") return closeOrCreateNcr(request, actor, sub);
-    if (path === "photos" && method === "POST") return savePhoto(request, actor, sub);
-    if (path.startsWith("photos/") && method === "GET") return readPhoto(actor, path.split("/")[1] ?? "");
-    if (path === "sync" && method === "POST") return syncPush(request, actor, sub);
-    if (path === "billing/checkout" && method === "POST") return checkout(request, actor, sub);
-    if (path === "billing/deactivate" && method === "POST") return deactivate(actor);
+    if (path === "invites" && method === "POST") return await createInvite(request, actor, sub);
+    if (path === "invites" && method === "GET") return await listInvites(actor);
+    if (path === "locations" && method === "GET") return await listLocations(actor);
+    if (path === "locations" && method === "POST") return await createLocation(request, actor, sub);
+    if (path === "inspections" && method === "GET") return await listInspections(actor);
+    if (path === "inspections" && method === "POST") return await saveInspection(request, actor, sub);
+    if (path.startsWith("inspections/") && method === "PATCH") return await saveInspection(request, actor, sub, path.split("/")[1]);
+    if (path === "ncrs" && method === "POST") return await closeOrCreateNcr(request, actor, sub);
+    if (path === "photos" && method === "POST") return await savePhoto(request, actor, sub);
+    if (path.startsWith("photos/") && method === "GET") return await readPhoto(actor, path.split("/")[1] ?? "");
+    if (path === "sync" && method === "POST") return await syncPush(request, actor, sub);
+    if (path === "billing/checkout" && method === "POST") return await checkout(request, actor, sub);
+    if (path === "billing/deactivate" && method === "POST") return await deactivate(actor);
     if (path === "billing/status" && method === "GET") return json({ subscription: publicUser(actor, sub) });
-    if (path === "billing/confirm" && method === "POST") return confirmCheckout(request, actor);
-    if (path === "admin/companies" && method === "GET") return listAdminCompanies(actor);
-    if (path === "admin/companies" && method === "POST") return setCompanyAccess(request, actor);
-    if (path === "export" && method === "GET") return exportCompany(actor);
-    if (path === "export/databook" && method === "GET") return databook(actor, sub);
-    if (path === "account/delete" && method === "POST") return deleteCompany(request, actor);
-    if (path === "audit" && method === "GET") return listAudit(actor);
-    if (path === "settings" && method === "GET") return getSettings(actor);
-    if (path === "settings" && method === "PATCH") return patchSettings(request, actor);
+    if (path === "billing/confirm" && method === "POST") return await confirmCheckout(request, actor);
+    if (path === "admin/companies" && method === "GET") return await listAdminCompanies(actor);
+    if (path === "admin/companies" && method === "POST") return await setCompanyAccess(request, actor);
+    if (path === "export" && method === "GET") return await exportCompany(actor);
+    if (path === "export/databook" && method === "GET") return await databook(actor, sub);
+    if (path === "account/delete" && method === "POST") return await deleteCompany(request, actor);
+    if (path === "audit" && method === "GET") return await listAudit(actor);
+    if (path === "settings" && method === "GET") return await getSettings(actor);
+    if (path === "settings" && method === "PATCH") return await patchSettings(request, actor);
     return json({ error: "Not found." }, 404);
   } catch (error) {
     const message = error instanceof Error ? error.message : "The request failed.";
-    return json({ error: message }, 400);
+    const status = error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : 400;
+    return json({ error: message }, status);
   }
 }
 
 async function signup(request: Request): Promise<Response> {
+  const limited = tooFast(request, "signup", 30);
+  if (limited) return limited;
   const body = await readJson(request);
   const companyName = text(body.companyName, 80);
   const name = text(body.name, 80);
@@ -225,6 +258,8 @@ async function signup(request: Request): Promise<Response> {
 }
 
 async function login(request: Request): Promise<Response> {
+  const limited = tooFast(request, "login", 60);
+  if (limited) return limited;
   const body = await readJson(request);
   const email = text(body.email, 160).toLowerCase();
   const password = text(body.password, 200);
@@ -246,6 +281,8 @@ async function logout(request: Request): Promise<Response> {
 }
 
 async function forgot(request: Request): Promise<Response> {
+  const limited = tooFast(request, "forgot", 10);
+  if (limited) return limited;
   const body = await readJson(request);
   const email = text(body.email, 160).toLowerCase();
   const rows = await sql<{ id: string }>("select id from users where email = $1", [email]);
@@ -260,6 +297,8 @@ async function forgot(request: Request): Promise<Response> {
 }
 
 async function resetPassword(request: Request): Promise<Response> {
+  const limited = tooFast(request, "reset", 10);
+  if (limited) return limited;
   const body = await readJson(request);
   const token = text(body.token, 200);
   const password = text(body.password, 200);
@@ -306,6 +345,8 @@ async function listInvites(actor: Actor): Promise<Response> {
 }
 
 async function acceptInvite(request: Request): Promise<Response> {
+  const limited = tooFast(request, "join", 20);
+  if (limited) return limited;
   const body = await readJson(request);
   const token = text(body.token, 200);
   const name = text(body.name, 80);
@@ -374,11 +415,14 @@ async function saveInspection(request: Request, actor: Actor, sub: SubscriptionS
   const blocked = requireFull(sub);
   if (blocked) return blocked;
   if (actor.role === "client") return json({ error: "A client can sign off, not edit the checklist." }, 403);
-  const body = await readJson(request);
+  const body = await readJson(request, 500_000);
   const typeId = text(body.typeId, 40);
+  const responseList = Array.isArray(body.responses) ? body.responses : [];
+  if (responseList.length > 80) return json({ error: "That inspection is too large." }, 413);
   const id = existingId || text(body.id, 80) || crypto.randomUUID();
   const current = await sql<{ id: string; status: string }>("select id, status from inspections where id = $1 and company_id = $2", [id, actor.companyId]);
-  const responses = JSON.stringify(Array.isArray(body.responses) ? body.responses : []);
+  const responses = JSON.stringify(responseList);
+  if (responses.length > 150_000) return json({ error: "That inspection is too large." }, 413);
   const signature = text(body.inspectorSignature, 200000);
   const status = text(body.status, 20) || "draft";
   if (!current[0]) {
@@ -478,8 +522,11 @@ async function closeOrCreateNcr(request: Request, actor: Actor, sub: Subscriptio
 async function savePhoto(request: Request, actor: Actor, sub: SubscriptionState): Promise<Response> {
   const blocked = requireFull(sub);
   if (blocked) return blocked;
-  const body = await readJson(request);
+  const limited = tooFast(request, `photo:${actor.companyId}`, 200);
+  if (limited) return limited;
+  const body = await readJson(request, 1_800_000);
   const content = text(body.content, 1_800_000);
+  if (typeof body.content === "string" && body.content.length > 1_800_000) return json({ error: "That photo is too large." }, 413);
   const inspectionId = text(body.inspectionId, 80);
   const owned = await sql("select id from inspections where id = $1 and company_id = $2", [inspectionId, actor.companyId]);
   if (!owned[0] || content.length < 20) return json({ error: "The photo could not be stored." }, 400);
@@ -504,8 +551,11 @@ async function readPhoto(actor: Actor, id: string): Promise<Response> {
 async function syncPush(request: Request, actor: Actor, sub: SubscriptionState): Promise<Response> {
   const blocked = requireFull(sub);
   if (blocked) return blocked;
-  const body = await readJson(request);
+  const limited = tooFast(request, `sync:${actor.companyId}`, 100);
+  if (limited) return limited;
+  const body = await readJson(request, 1_500_000);
   const ops = Array.isArray(body.ops) ? body.ops : [];
+  if (ops.length > 20) return json({ error: "Sync fewer records at a time." }, 413);
   const ids: string[] = [];
   for (const op of ops) {
     if (!op || typeof op !== "object") continue;
@@ -653,6 +703,7 @@ async function webhook(request: Request): Promise<Response> {
   if ((stripeMode(key) !== "test" && stripeMode(key) !== "live") || !secret) return json({ error: "Stripe webhook is not configured." }, 503);
   const stripe = new Stripe(key);
   const raw = await request.text();
+  if (raw.length > 1_000_000) return json({ error: "That upload is too large." }, 413);
   const event = stripe.webhooks.constructEvent(raw, request.headers.get("stripe-signature") ?? "", secret);
   const object = event.data.object as { metadata?: { companyId?: string }; customer?: string; client_reference_id?: string };
   let companyId = companyIdFromStripeObject(object as unknown as Record<string, unknown>);
