@@ -1,0 +1,467 @@
+import { projectById, typeById } from "./catalog";
+import { applyForm, buildNcrs, emptyResponses, formatReport, submitBlockers } from "./logic";
+import { buildSeed } from "./seed";
+import type { Counters, DraftInput, Inspection, Ncr, PhotoRecord } from "./types";
+
+const DB_NAME = "sitecheck-qa";
+const DB_VERSION = 1;
+export const SCHEMA = 1;
+
+interface StateRow {
+  id: "state";
+  schema: number;
+}
+
+export interface YardSnapshot {
+  inspections: Inspection[];
+  ncrs: Ncr[];
+}
+
+export interface StoredPhoto {
+  inspection: Inspection;
+  photo: PhotoRecord;
+}
+
+let databasePromise: Promise<IDBDatabase> | null = null;
+
+function storageError(error: unknown, fallback: string): Error {
+  if (error instanceof DOMException && (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED")) {
+    return new Error("This browser has no room left for more photos. Remove a photo or reset the demo.");
+  }
+  if (error instanceof Error && error.message) return error;
+  return new Error(fallback);
+}
+
+export function openDb(): Promise<IDBDatabase> {
+  if (!databasePromise) {
+    databasePromise = new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        databasePromise = null;
+        reject(new Error("This browser is not keeping site data, so the record cannot be stored."));
+        return;
+      }
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("inspections")) db.createObjectStore("inspections", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("ncrs")) db.createObjectStore("ncrs", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("photos")) {
+          const photos = db.createObjectStore("photos", { keyPath: "id" });
+          photos.createIndex("inspectionId", "inspectionId", { unique: false });
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => {
+        databasePromise = null;
+        reject(storageError(request.error, "This browser could not open the yard record."));
+      };
+    });
+  }
+  return databasePromise;
+}
+
+function withTx<T>(
+  db: IDBDatabase,
+  stores: string[],
+  mode: IDBTransactionMode,
+  run: (tx: IDBTransaction, done: (value: T) => void, fail: (error: Error) => void) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, mode);
+    let settled = false;
+    let value: T;
+    let ready = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (error) reject(error);
+      else resolve(value);
+    };
+    tx.oncomplete = () => {
+      if (!ready) finish(new Error("The record could not be stored."));
+      else finish();
+    };
+    tx.onerror = (event) => {
+      event.preventDefault();
+      finish(storageError(tx.error, "The record could not be stored."));
+    };
+    tx.onabort = () => finish(storageError(tx.error, "The record could not be stored."));
+    try {
+      run(
+        tx,
+        (next) => {
+          value = next;
+          ready = true;
+        },
+        (error) => {
+          ready = true;
+          finish(storageError(error, "The record could not be stored."));
+          try {
+            tx.abort();
+          } catch {
+            /* already finished */
+          }
+        },
+      );
+    } catch (error) {
+      finish(storageError(error, "The record could not be stored."));
+    }
+  });
+}
+
+async function readMeta<T>(db: IDBDatabase, id: string): Promise<T | undefined> {
+  return withTx(db, ["meta"], "readonly", (tx, done) => {
+    const request = tx.objectStore("meta").get(id);
+    request.onsuccess = () => done(request.result as T | undefined);
+  });
+}
+
+export async function readYard(db: IDBDatabase): Promise<YardSnapshot> {
+  return withTx(db, ["inspections", "ncrs"], "readonly", (tx, done) => {
+    const inspectionsRequest = tx.objectStore("inspections").getAll();
+    const ncrsRequest = tx.objectStore("ncrs").getAll();
+    let inspections: Inspection[] | null = null;
+    let ncrs: Ncr[] | null = null;
+    const publish = () => {
+      if (inspections && ncrs) done({ inspections, ncrs });
+    };
+    inspectionsRequest.onsuccess = () => {
+      inspections = inspectionsRequest.result as Inspection[];
+      publish();
+    };
+    ncrsRequest.onsuccess = () => {
+      ncrs = ncrsRequest.result as Ncr[];
+      publish();
+    };
+  });
+}
+
+async function sampleBlob(): Promise<Blob | null> {
+  try {
+    const response = await fetch("/samples/weld-toe.jpg");
+    if (!response.ok) return null;
+    return await response.blob();
+  } catch {
+    return null;
+  }
+}
+
+async function writeSeed(db: IDBDatabase): Promise<void> {
+  const seed = buildSeed(new Date());
+  const blob = await sampleBlob();
+  const photos: PhotoRecord[] = [];
+  if (blob) {
+    const inspection = seed.inspections.find((entry) => entry.id === "insp-seed-undercut");
+    const response = inspection?.responses.find((entry) => entry.itemId === "wvi-04");
+    if (inspection && response) {
+      response.photoIds = ["photo-seed-undercut"];
+      photos.push({
+        id: "photo-seed-undercut",
+        inspectionId: inspection.id,
+        itemId: "wvi-04",
+        name: "weld-toe.jpg",
+        createdAt: inspection.submittedAt ?? new Date().toISOString(),
+        blob,
+      });
+    }
+  }
+  await withTx(db, ["meta", "inspections", "ncrs", "photos"], "readwrite", (tx, done) => {
+    tx.objectStore("meta").clear();
+    tx.objectStore("inspections").clear();
+    tx.objectStore("ncrs").clear();
+    tx.objectStore("photos").clear();
+    tx.objectStore("meta").put({ id: "state", schema: SCHEMA } satisfies StateRow);
+    tx.objectStore("meta").put(seed.counters);
+    for (const inspection of seed.inspections) tx.objectStore("inspections").put(inspection);
+    for (const ncr of seed.ncrs) tx.objectStore("ncrs").put(ncr);
+    for (const photo of photos) tx.objectStore("photos").put(photo);
+    done(undefined);
+  });
+}
+
+export async function loadYard(): Promise<YardSnapshot> {
+  const db = await openDb();
+  const state = await readMeta<StateRow>(db, "state");
+  if (!state || state.schema !== SCHEMA) await writeSeed(db);
+  return readYard(db);
+}
+
+export async function resetYard(): Promise<YardSnapshot> {
+  const db = await openDb();
+  await writeSeed(db);
+  return readYard(db);
+}
+
+export async function createDraft(input: DraftInput): Promise<Inspection> {
+  const type = typeById(input.typeId);
+  const project = projectById(input.projectId);
+  if (!type || !project) throw new Error("Choose a project and an inspection type.");
+  const db = await openDb();
+  return withTx(db, ["meta", "inspections"], "readwrite", (tx, done, fail) => {
+    const request = tx.objectStore("meta").get("counters");
+    request.onsuccess = () => {
+      const counters = request.result as Counters | undefined;
+      if (!counters) {
+        fail(new Error("The yard record is not ready. Reset the demo and try again."));
+        return;
+      }
+      const year = new Date().getFullYear();
+      const nextReport = counters.year === year ? counters.nextReport : 1;
+      const now = new Date().toISOString();
+      const inspection: Inspection = {
+        id: crypto.randomUUID(),
+        reportNumber: formatReport(year, nextReport),
+        projectId: input.projectId,
+        typeId: input.typeId,
+        status: "draft",
+        reference: input.reference.trim(),
+        area: input.area.trim(),
+        documentRef: input.documentRef.trim(),
+        inspectorName: input.inspectorName.trim(),
+        managerName: input.managerName.trim(),
+        inspectionDate: input.inspectionDate,
+        responses: emptyResponses(type),
+        inspectorSignature: null,
+        managerSignature: null,
+        submittedAt: null,
+        ncrIds: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      const nextCounters: Counters = {
+        ...counters,
+        year,
+        nextReport: nextReport + 1,
+      };
+      tx.objectStore("inspections").put(inspection);
+      tx.objectStore("meta").put(nextCounters);
+      done(inspection);
+    };
+  });
+}
+
+export async function updateDraft(incoming: Inspection): Promise<Inspection> {
+  const db = await openDb();
+  return withTx(db, ["inspections"], "readwrite", (tx, done, fail) => {
+    const store = tx.objectStore("inspections");
+    const request = store.get(incoming.id);
+    request.onsuccess = () => {
+      const row = request.result as Inspection | undefined;
+      if (!row) {
+        fail(new Error("Inspection not found."));
+        return;
+      }
+      if (row.status !== "draft") {
+        done(row);
+        return;
+      }
+      const next = applyForm(row, incoming);
+      store.put(next);
+      done(next);
+    };
+  });
+}
+
+export async function deleteDraft(id: string): Promise<void> {
+  const db = await openDb();
+  await withTx(db, ["inspections", "photos"], "readwrite", (tx, done, fail) => {
+    const inspections = tx.objectStore("inspections");
+    const request = inspections.get(id);
+    request.onsuccess = () => {
+      const row = request.result as Inspection | undefined;
+      if (!row) {
+        done(undefined);
+        return;
+      }
+      if (row.status !== "draft") {
+        fail(new Error("A submitted inspection stays on the register."));
+        return;
+      }
+      inspections.delete(id);
+      const photos = tx.objectStore("photos");
+      const index = photos.index("inspectionId").getAll(id);
+      index.onsuccess = () => {
+        for (const photo of index.result as PhotoRecord[]) photos.delete(photo.id);
+        done(undefined);
+      };
+    };
+  });
+}
+
+export async function addPhoto(inspectionId: string, itemId: string, blob: Blob, name: string): Promise<StoredPhoto> {
+  const db = await openDb();
+  return withTx(db, ["inspections", "photos"], "readwrite", (tx, done, fail) => {
+    const inspections = tx.objectStore("inspections");
+    const request = inspections.get(inspectionId);
+    request.onsuccess = () => {
+      const row = request.result as Inspection | undefined;
+      if (!row || row.status !== "draft") {
+        fail(new Error("Photos can be added before the inspection is submitted."));
+        return;
+      }
+      const response = row.responses.find((entry) => entry.itemId === itemId);
+      if (!response) {
+        fail(new Error("That checklist line is not on this inspection."));
+        return;
+      }
+      if (response.photoIds.length >= 4) {
+        fail(new Error("Four photos per line is the limit."));
+        return;
+      }
+      const photo: PhotoRecord = {
+        id: crypto.randomUUID(),
+        inspectionId,
+        itemId,
+        name: name || "photo.jpg",
+        createdAt: new Date().toISOString(),
+        blob,
+      };
+      tx.objectStore("photos").put(photo);
+      const next: Inspection = {
+        ...row,
+        updatedAt: photo.createdAt,
+        responses: row.responses.map((entry) =>
+          entry.itemId === itemId ? { ...entry, photoIds: [...entry.photoIds, photo.id] } : entry,
+        ),
+      };
+      inspections.put(next);
+      done({ inspection: next, photo });
+    };
+  });
+}
+
+export async function removePhoto(inspectionId: string, photoId: string): Promise<Inspection> {
+  const db = await openDb();
+  return withTx(db, ["inspections", "photos"], "readwrite", (tx, done, fail) => {
+    const inspections = tx.objectStore("inspections");
+    const photos = tx.objectStore("photos");
+    const inspectionRequest = inspections.get(inspectionId);
+    const photoRequest = photos.get(photoId);
+    let inspection: Inspection | undefined;
+    let photo: PhotoRecord | undefined;
+    let pending = 2;
+    const ready = () => {
+      pending -= 1;
+      if (pending > 0) return;
+      if (!inspection || inspection.status !== "draft") {
+        fail(new Error("Photos can be removed before the inspection is submitted."));
+        return;
+      }
+      if (photo) photos.delete(photoId);
+      const next: Inspection = {
+        ...inspection,
+        updatedAt: new Date().toISOString(),
+        responses: inspection.responses.map((entry) => ({
+          ...entry,
+          photoIds: entry.photoIds.filter((id) => id !== photoId),
+        })),
+      };
+      inspections.put(next);
+      done(next);
+    };
+    inspectionRequest.onsuccess = () => {
+      inspection = inspectionRequest.result as Inspection | undefined;
+      ready();
+    };
+    photoRequest.onsuccess = () => {
+      photo = photoRequest.result as PhotoRecord | undefined;
+      ready();
+    };
+  });
+}
+
+export async function listPhotos(inspectionId: string): Promise<PhotoRecord[]> {
+  const db = await openDb();
+  return withTx(db, ["photos"], "readonly", (tx, done) => {
+    const request = tx.objectStore("photos").index("inspectionId").getAll(inspectionId);
+    request.onsuccess = () => {
+      const photos = (request.result as PhotoRecord[]).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      done(photos);
+    };
+  });
+}
+
+export interface SubmitResult {
+  inspection: Inspection;
+  ncrs: Ncr[];
+}
+
+export async function submitInspection(incoming: Inspection): Promise<SubmitResult> {
+  const type = typeById(incoming.typeId);
+  if (!type) throw new Error("This inspection type is not available.");
+  const db = await openDb();
+  return withTx(db, ["inspections", "ncrs", "meta"], "readwrite", (tx, done, fail) => {
+    const inspections = tx.objectStore("inspections");
+    const request = inspections.get(incoming.id);
+    request.onsuccess = () => {
+      const row = request.result as Inspection | undefined;
+      if (!row) {
+        fail(new Error("Inspection not found."));
+        return;
+      }
+      if (row.status !== "draft") {
+        fail(new Error("This inspection is already submitted."));
+        return;
+      }
+      const merged = applyForm(row, incoming);
+      const blockers = submitBlockers(merged, type);
+      if (blockers.length > 0) {
+        fail(new Error(blockers[0] ?? "The inspection is not complete."));
+        return;
+      }
+      const meta = tx.objectStore("meta");
+      const countersRequest = meta.get("counters");
+      countersRequest.onsuccess = () => {
+        const counters = countersRequest.result as Counters | undefined;
+        if (!counters) {
+          fail(new Error("The yard record is not ready. Reset the demo and try again."));
+          return;
+        }
+        const now = new Date().toISOString();
+        const ncrs = buildNcrs(merged, type, counters.nextNcr, now);
+        const ncrStore = tx.objectStore("ncrs");
+        for (const ncr of ncrs) ncrStore.put(ncr);
+        const inspection: Inspection = {
+          ...merged,
+          status: "submitted",
+          submittedAt: now,
+          ncrIds: ncrs.map((ncr) => ncr.id),
+          updatedAt: now,
+        };
+        inspections.put(inspection);
+        meta.put({ ...counters, id: "counters", nextNcr: counters.nextNcr + ncrs.length } satisfies Counters);
+        done({ inspection, ncrs });
+      };
+    };
+  });
+}
+
+export async function closeNcr(id: string, note: string): Promise<Ncr> {
+  const trimmed = note.trim();
+  if (trimmed.length < 3) throw new Error("Enter how the non-conformance was closed.");
+  const db = await openDb();
+  return withTx(db, ["ncrs"], "readwrite", (tx, done, fail) => {
+    const store = tx.objectStore("ncrs");
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const row = request.result as Ncr | undefined;
+      if (!row) {
+        fail(new Error("NCR not found."));
+        return;
+      }
+      if (row.status === "Closed") {
+        done(row);
+        return;
+      }
+      const closed: Ncr = {
+        ...row,
+        status: "Closed",
+        closedAt: new Date().toISOString(),
+        closeNote: trimmed.slice(0, 1000),
+      };
+      store.put(closed);
+      done(closed);
+    };
+  });
+}
