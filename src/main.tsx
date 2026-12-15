@@ -6,7 +6,6 @@ import "@fontsource/ibm-plex-sans/latin-600.css";
 import "@fontsource/ibm-plex-sans/latin-700.css";
 import { App } from "./App";
 import { registerServiceWorker } from "./pwa";
-import { YardProvider } from "./store";
 import "./styles.css";
 
 registerServiceWorker();
@@ -16,8 +15,6 @@ if (!root) throw new Error("Root element is missing.");
 
 createRoot(root).render(
   <StrictMode>
-    <YardProvider>
-      <App />
-    </YardProvider>
+    <App />
   </StrictMode>,
 );

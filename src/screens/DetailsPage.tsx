@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { Navigate, useNavigate } from "../paths";
 import { DEFAULT_MANAGER, INSPECTION_TYPES, INSPECTORS, SAMPLE_JOINT, typeById } from "../catalog";
 import { Page, useTitle } from "../components/Shell";
 import { todayInput } from "../format";

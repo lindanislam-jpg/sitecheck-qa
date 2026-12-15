@@ -1,17 +1,18 @@
-import { Link } from "react-router-dom";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { BootScreen, Page, Shell } from "./components/Shell";
-import { ChecklistPage } from "./pages/ChecklistPage";
-import { Dashboard } from "./pages/Dashboard";
-import { DetailsPage } from "./pages/DetailsPage";
-import { InspectionDetail } from "./pages/InspectionDetail";
-import { NcrDetail } from "./pages/NcrDetail";
-import { PlansPage } from "./pages/PlansPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { Registers } from "./pages/Registers";
-import { ReviewPage } from "./pages/ReviewPage";
+import { ChecklistPage } from "./screens/ChecklistPage";
+import { Dashboard } from "./screens/Dashboard";
+import { DetailsPage } from "./screens/DetailsPage";
+import { InspectionDetail } from "./screens/InspectionDetail";
+import { NcrDetail } from "./screens/NcrDetail";
+import { PlansPage } from "./screens/PlansPage";
+import { SettingsPage } from "./screens/SettingsPage";
+import { Registers } from "./screens/Registers";
+import { ReviewPage } from "./screens/ReviewPage";
 import { locationWord } from "./location";
-import { useYard } from "./store";
+import { PathBase, Link } from "./paths";
+import { ProductApp } from "./product/ProductApp";
+import { YardProvider, useYard } from "./store";
 
 function NotFound() {
   return (
@@ -22,15 +23,29 @@ function NotFound() {
   );
 }
 
-function Gate() {
+function DemoGate() {
   const { ready, error, reload, branding } = useYard();
   const word = locationWord(branding);
   if (!ready) return <BootScreen word={word} />;
   if (error) return <BootScreen message={error} onRetry={() => void reload()} />;
+  return <Shell />;
+}
+
+function DemoRoot() {
+  return (
+    <YardProvider>
+      <PathBase base="/demo">
+        <DemoGate />
+      </PathBase>
+    </YardProvider>
+  );
+}
+
+export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<Shell />}>
+        <Route path="/demo" element={<DemoRoot />}>
           <Route index element={<Dashboard />} />
           <Route path="inspect/new" element={<DetailsPage mode="create" />} />
           <Route path="inspect/:id/details" element={<DetailsPage mode="edit" />} />
@@ -43,11 +58,8 @@ function Gate() {
           <Route path="ncrs/:id" element={<NcrDetail />} />
           <Route path="*" element={<NotFound />} />
         </Route>
+        <Route path="/*" element={<ProductApp />} />
       </Routes>
     </BrowserRouter>
   );
-}
-
-export function App() {
-  return <Gate />;
 }

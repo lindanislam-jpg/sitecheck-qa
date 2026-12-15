@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { locationWord, recordTitle } from "../location";
+import { Link, NavLink, useBase, useNavigate } from "../paths";
 import { useYard } from "../store";
 import { InstallBanner } from "./InstallBanner";
 
@@ -46,13 +47,15 @@ export function Shell() {
   const word = locationWord(branding);
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const base = useBase();
+  const rel = pathname.startsWith(base) ? pathname.slice(base.length) || "/" : pathname;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const overview = pathname === "/";
-  const inspect = pathname.startsWith("/inspect");
-  const registers = pathname.startsWith("/registers") || pathname.startsWith("/inspections") || pathname.startsWith("/ncrs");
-  const plans = pathname.startsWith("/plans");
-  const settings = pathname.startsWith("/settings");
+  const overview = rel === "/";
+  const inspect = rel.startsWith("/inspect");
+  const registers = rel.startsWith("/registers") || rel.startsWith("/inspections") || rel.startsWith("/ncrs");
+  const plans = rel.startsWith("/plans");
+  const settings = rel.startsWith("/settings");
 
   useEffect(() => {
     if (!open) return;

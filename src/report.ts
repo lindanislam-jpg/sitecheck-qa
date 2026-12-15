@@ -26,6 +26,7 @@ async function makeReport(inspection: Inspection, ncrs: Ncr[]) {
     photos,
     branding: projectList.branding,
     assignees: projectList.assignees,
+    demo: true,
   });
   return { blob, filename: reportFilename(inspection, project) };
 }

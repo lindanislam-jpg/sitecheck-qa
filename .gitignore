@@ -1,5 +1,7 @@
 node_modules
 dist
+.next
+.pglite
 .DS_Store
 *.local
 .vite

@@ -103,8 +103,10 @@ export async function buildReportPdf(input: {
   photos: ReportPhoto[];
   branding: Branding;
   assignees: Assignee[];
+  demo?: boolean;
 }): Promise<Blob> {
   const { inspection, project, type, ncrs, branding, assignees } = input;
+  const demo = input.demo === true;
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
   doc.setProperties({
     title: `${inspection.reportNumber} ${type.name}`,
@@ -587,13 +589,15 @@ export async function buildReportPdf(input: {
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page += 1) {
     doc.setPage(page);
-    doc.saveGraphicsState();
-    doc.setGState(doc.GState({ opacity: 0.16 }));
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(26);
-    ink(NAVY);
-    doc.text("DEMO - NOT FOR ISSUE", 105, 160, { align: "center", angle: 32 });
-    doc.restoreGraphicsState();
+    if (demo) {
+      doc.saveGraphicsState();
+      doc.setGState(doc.GState({ opacity: 0.16 }));
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(26);
+      ink(NAVY);
+      doc.text("DEMO - NOT FOR ISSUE", 105, 160, { align: "center", angle: 32 });
+      doc.restoreGraphicsState();
+    }
     draw(GOLD);
     doc.setLineWidth(0.4);
     doc.line(MARGIN, 284, 210 - MARGIN, 284);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { Link } from "../paths";
 import { PriorityBadge, PriorityPicker } from "../components/Priority";
 import { Page, useTitle } from "../components/Shell";
 import { readPhoto } from "../db";

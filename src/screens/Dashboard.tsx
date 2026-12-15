@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "../paths";
 import { typeById } from "../catalog";
 import { PriorityBadge } from "../components/Priority";
 import { formatDate, todayInput } from "../format";

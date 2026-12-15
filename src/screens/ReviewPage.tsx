@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "../paths";
 import { typeById } from "../catalog";
 import { PriorityBadge } from "../components/Priority";
 import { Page, useTitle } from "../components/Shell";
