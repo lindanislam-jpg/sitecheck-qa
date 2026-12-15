@@ -1,7 +1,7 @@
-import { projectById, typeById } from "./catalog";
+import { ASSIGNEES, PROJECTS, typeById } from "./catalog";
 import { formatDate, formatTimestamp } from "./format";
 import { tally } from "./logic";
-import type { Inspection, Ncr } from "./types";
+import type { Assignee, Inspection, Ncr, Project } from "./types";
 
 function cell(value: string | number): string {
   let text = String(value ?? "");
@@ -14,7 +14,7 @@ function line(values: Array<string | number>): string {
   return values.map(cell).join(",");
 }
 
-export function toInspectionCsv(inspections: Inspection[], ncrs: Ncr[]): string {
+export function toInspectionCsv(inspections: Inspection[], ncrs: Ncr[], projects: Project[] = PROJECTS): string {
   const header = [
     "Report number",
     "Date",
@@ -34,7 +34,7 @@ export function toInspectionCsv(inspections: Inspection[], ncrs: Ncr[]): string 
     "Result",
   ];
   const rows = inspections.map((inspection) => {
-    const project = projectById(inspection.projectId);
+    const project = projects.find((entry) => entry.id === inspection.projectId);
     const type = typeById(inspection.typeId);
     const counts = tally(inspection);
     const numbers = new Map(ncrs.map((ncr) => [ncr.id, ncr.number]));
@@ -61,11 +61,14 @@ export function toInspectionCsv(inspections: Inspection[], ncrs: Ncr[]): string 
   return `\uFEFF${[line(header), ...rows].join("\r\n")}\r\n`;
 }
 
-export function toNcrCsv(ncrs: Ncr[]): string {
+export function toNcrCsv(ncrs: Ncr[], projects: Project[] = PROJECTS, assignees: Assignee[] = ASSIGNEES): string {
   const header = [
     "NCR number",
     "Status",
     "Severity",
+    "Priority",
+    "Assignee",
+    "Due",
     "Date raised",
     "Date closed",
     "Project",
@@ -76,11 +79,15 @@ export function toNcrCsv(ncrs: Ncr[]): string {
     "Close-out",
   ];
   const rows = ncrs.map((ncr) => {
-    const project = projectById(ncr.projectId);
+    const project = projects.find((entry) => entry.id === ncr.projectId);
+    const assignee = assignees.find((entry) => entry.id === ncr.assigneeId);
     return line([
       ncr.number,
       ncr.status,
       ncr.severity,
+      ncr.priority,
+      assignee?.name ?? "",
+      ncr.dueDate ? formatDate(ncr.dueDate) : "",
       formatTimestamp(ncr.raisedAt),
       ncr.closedAt ? formatTimestamp(ncr.closedAt) : "",
       project?.name ?? ncr.projectId,

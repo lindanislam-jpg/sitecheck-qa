@@ -1,29 +1,81 @@
-import type { InspectionType, Project } from "./types";
+import type { Assignee, Branding, Client, InspectionType, Project } from "./types";
 
 export const INSPECTORS = ["Aoife Kernan", "Malik Okonkwo", "Soren Berg"];
 
 export const DEFAULT_MANAGER = "Ruth Hale";
+
+export const CLIENTS: Client[] = [
+  { id: "client-pellam", name: "Pellam Process Modules", createdAt: "2026-01-06T09:00:00.000Z" },
+  { id: "client-cinderwell", name: "Cinderwell Mining", createdAt: "2026-02-02T09:00:00.000Z" },
+];
+
+export const ASSIGNEES: Assignee[] = [
+  {
+    id: "asg-niall",
+    name: "Niall Byrne",
+    company: "Pellam Process Modules",
+    role: "Site engineer",
+    email: "niall.byrne@pellam.example",
+    phone: "+353 1 555 0141",
+  },
+  {
+    id: "asg-idris",
+    name: "Idris Adeyemi",
+    company: "Harth Fabrication",
+    role: "Welding supervisor",
+    email: "idris.adeyemi@harth.example",
+    phone: "+353 1 555 0188",
+  },
+  {
+    id: "asg-maeve",
+    name: "Maeve Collins",
+    company: "Cinderwell Mining",
+    role: "QA lead",
+    email: "maeve.collins@cinderwell.example",
+    phone: "+353 1 555 0194",
+  },
+];
+
+export const DEFAULT_BRANDING: Branding = {
+  companyName: "Harth Fabrication",
+  address: "Bay 3, Wharf Road",
+  inspectorName: "Aoife Kernan",
+  signature: null,
+  design: "classic",
+  logo: null,
+  locationWord: "Yard",
+};
 
 export const PROJECTS: Project[] = [
   {
     id: "hy220",
     code: "HY-220",
     name: "Harth Module HY-220",
+    clientId: "client-pellam",
     client: "Pellam Process Modules",
+    locationType: "Yard",
+    locationName: "Yard record - Harth Module",
     location: "Harth Fabrication Yard, Bay 3, Wharf Road",
     contract: "HY-220-FAB-04",
     sector: "Process module",
     scope: "Pipe rack and process skid. Structural steel and small-bore piping.",
+    createdAt: "2026-03-02T09:00:00.000Z",
+    pinned: true,
   },
   {
     id: "lg07",
     code: "LG-07",
     name: "Lowbar Decline Gallery",
+    clientId: "client-cinderwell",
     client: "Cinderwell Mining",
+    locationType: "Workshop",
+    locationName: "Workshop record - Lowbar",
     location: "Lowbar Surface Workshop, Bay 2",
     contract: "LG-07-STEEL",
     sector: "Mining steelwork",
     scope: "Conveyor gallery steelwork and decline sets.",
+    createdAt: "2026-06-18T09:00:00.000Z",
+    pinned: false,
   },
 ];
 

@@ -5,7 +5,9 @@ import type {
   InspectionType,
   Ncr,
   NcrQuery,
+  Priority,
   Project,
+  ProjectSort,
   Response,
   Tally,
 } from "./types";
@@ -105,8 +107,39 @@ export function emptyResponses(type: InspectionType): Response[] {
     verdict: null,
     comment: "",
     severity: item.defaultSeverity,
+    priority: "N/A",
     photoIds: [],
   }));
+}
+
+const PRIORITY_RANK: Record<Priority, number> = {
+  "N/A": 0,
+  Low: 1,
+  Medium: 2,
+  High: 3,
+  Immediate: 4,
+};
+
+export function priorityRank(priority: Priority): number {
+  return PRIORITY_RANK[priority];
+}
+
+export function isOverdue(ncr: Ncr, today: string): boolean {
+  return ncr.status === "Open" && Boolean(ncr.dueDate) && (ncr.dueDate ?? "") < today;
+}
+
+export function sortProjects(projects: Project[], sort: ProjectSort): Project[] {
+  return projects.slice().sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    if (sort === "name") return a.name.localeCompare(b.name);
+    if (sort === "reference") return a.code.localeCompare(b.code);
+    if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export function findProject(projects: Project[], id: string): Project | undefined {
+  return projects.find((project) => project.id === id);
 }
 
 export function buildNcrs(
@@ -133,10 +166,14 @@ export function buildNcrs(
       itemTitle: item.title,
       description: comment ? `${item.title}. ${comment}` : item.title,
       severity: response?.severity ?? item.defaultSeverity,
+      priority: response?.priority ?? "Medium",
+      assigneeId: null,
+      dueDate: null,
       status: "Open",
       raisedAt: nowIso,
       closedAt: null,
       closeNote: "",
+      closePhotoId: null,
     };
   });
 }
@@ -181,6 +218,9 @@ export function filterInspections(
         project?.name,
         project?.code,
         project?.client,
+        project?.locationType,
+        project?.locationName,
+        project?.location,
         type?.name,
         type?.shortName,
       ]);
@@ -192,11 +232,13 @@ export function filterInspections(
 }
 
 export function filterNcrs(ncrs: Ncr[], query: NcrQuery, projects: Project[]): Ncr[] {
+  const sort = query.sort ?? "status";
   return ncrs
     .filter((ncr) => {
       if (query.projectId && ncr.projectId !== query.projectId) return false;
       if (query.status && ncr.status !== query.status) return false;
       if (query.severity && ncr.severity !== query.severity) return false;
+      if (query.priority && ncr.priority !== query.priority) return false;
       const project = projects.find((entry) => entry.id === ncr.projectId);
       return includesQuery(query.q, [
         ncr.number,
@@ -205,19 +247,34 @@ export function filterNcrs(ncrs: Ncr[], query: NcrQuery, projects: Project[]): N
         ncr.itemTitle,
         ncr.reportNumber,
         ncr.closeNote,
+        ncr.priority,
         project?.name,
         project?.code,
         project?.client,
+        project?.locationType,
+        project?.locationName,
+        project?.location,
       ]);
     })
     .sort((a, b) => {
-      if (a.status !== b.status) return a.status === "Open" ? -1 : 1;
+      if (sort === "priority") {
+        const diff = priorityRank(b.priority) - priorityRank(a.priority);
+        if (diff !== 0) return diff;
+      }
+      if (sort === "due") {
+        const ad = a.dueDate ?? "9999-99-99";
+        const bd = b.dueDate ?? "9999-99-99";
+        if (ad !== bd) return ad < bd ? -1 : 1;
+      }
+      if (sort === "status" && a.status !== b.status) return a.status === "Open" ? -1 : 1;
       return ncrSequence(b.number) - ncrSequence(a.number);
     });
 }
 
 export interface YardSummary {
   openNcrs: number;
+  overdueNcrs: number;
+  closedNcrs: number;
   openMajor: number;
   openMinor: number;
   openCritical: number;
@@ -227,6 +284,7 @@ export interface YardSummary {
 }
 
 export function summarize(inspections: Inspection[], ncrs: Ncr[], now: Date): YardSummary {
+  const today = localDate(now);
   const open = ncrs.filter((ncr) => ncr.status === "Open");
   const submitted = inspections.filter((inspection) => inspection.status === "submitted");
   const week = submitted.filter((inspection) => inThisWeek(inspection.inspectionDate, now));
@@ -239,6 +297,8 @@ export function summarize(inspections: Inspection[], ncrs: Ncr[], now: Date): Ya
   }
   return {
     openNcrs: open.length,
+    overdueNcrs: open.filter((ncr) => isOverdue(ncr, today)).length,
+    closedNcrs: ncrs.filter((ncr) => ncr.status === "Closed").length,
     openMajor: open.filter((ncr) => ncr.severity === "Major").length,
     openMinor: open.filter((ncr) => ncr.severity === "Minor").length,
     openCritical: open.filter((ncr) => ncr.severity === "Critical").length,
@@ -267,6 +327,7 @@ export function applyForm(stored: Inspection, incoming: Inspection): Inspection 
         verdict: next.verdict,
         comment: next.comment.slice(0, 1000),
         severity: next.severity,
+        priority: next.priority,
       };
     }),
     updatedAt: new Date().toISOString(),

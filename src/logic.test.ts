@@ -10,6 +10,8 @@ import {
   formatNcr,
   formatReport,
   inThisWeek,
+  isOverdue,
+  sortProjects,
   startOfWeek,
   submitBlockers,
   summarize,
@@ -54,6 +56,9 @@ describe("seed yard", () => {
     expect(seed.ncrs.filter((ncr) => ncr.status === "Open")).toHaveLength(2);
     const undercut = seed.ncrs.find((ncr) => ncr.id === "ncr-seed-undercut");
     expect(undercut?.severity).toBe("Major");
+    expect(undercut?.priority).toBe("Immediate");
+    expect(undercut?.assigneeId).toBe("asg-maeve");
+    expect(undercut && isOverdue(undercut, "2026-12-15")).toBe(true);
     expect(undercut?.description).toContain("Undercut");
     expect(undercut?.description).toContain("180 mm");
   });
@@ -62,6 +67,8 @@ describe("seed yard", () => {
     const summary = summarize(seed.inspections, seed.ncrs, tuesday);
     expect(summary.inspectionsThisWeek).toBe(2);
     expect(summary.openNcrs).toBe(2);
+    expect(summary.overdueNcrs).toBe(1);
+    expect(summary.closedNcrs).toBe(1);
     expect(summary.openMajor).toBe(1);
     expect(summary.openMinor).toBe(1);
     expect(summary.submitted).toBe(5);
@@ -105,7 +112,7 @@ describe("non-conformances from a checklist", () => {
         return { ...response, verdict: "fail", severity: "Minor", comment: "Arc strikes left undressed." };
       }
       if (response.itemId === "wvi-04") {
-        return { ...response, verdict: "fail", severity: "Major", comment: "Undercut along the vertical toe." };
+        return { ...response, verdict: "fail", severity: "Major", priority: "High", comment: "Undercut along the vertical toe." };
       }
       if (response.itemId === "wvi-10") return { ...response, verdict: "na" };
       return { ...response, verdict: "pass" };
@@ -115,6 +122,7 @@ describe("non-conformances from a checklist", () => {
     expect(ncrs[0]?.itemId).toBe("wvi-04");
     expect(ncrs[0]?.description).toBe("Undercut. Undercut along the vertical toe.");
     expect(ncrs[0]?.status).toBe("Open");
+    expect(ncrs[0]?.priority).toBe("High");
     expect(ncrs[1]?.severity).toBe("Minor");
     expect(tally(inspection)).toMatchObject({ pass: 7, fail: 2, na: 1, open: 0 });
   });
@@ -143,6 +151,16 @@ describe("registers", () => {
     expect(openHarth.map((ncr) => ncr.number)).toEqual(["NCR-0043"]);
     const minor = filterNcrs(seed.ncrs, { q: "", projectId: "", status: "", severity: "Minor" }, PROJECTS);
     expect(minor.map((ncr) => ncr.number)).toEqual(["NCR-0042"]);
+    const immediate = filterNcrs(seed.ncrs, { q: "", projectId: "", status: "", severity: "", priority: "Immediate", sort: "priority" }, PROJECTS);
+    expect(immediate.map((ncr) => ncr.number)).toEqual(["NCR-0043"]);
+  });
+
+  it("pins favourites ahead of the date, name and reference sorts", () => {
+    expect(sortProjects(PROJECTS, "name").map((project) => project.id)).toEqual(["hy220", "lg07"]);
+    const loose = PROJECTS.map((project) => ({ ...project, pinned: false }));
+    expect(sortProjects(loose, "name").map((project) => project.code)).toEqual(["HY-220", "LG-07"]);
+    expect(sortProjects(loose, "reference").map((project) => project.code)).toEqual(["HY-220", "LG-07"]);
+    expect(sortProjects(loose, "date").map((project) => project.id)).toEqual(["lg07", "hy220"]);
   });
 
   it("filters inspections that contain a fail", () => {
