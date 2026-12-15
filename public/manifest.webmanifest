@@ -1,6 +1,6 @@
 {
-  "name": "SiteCheck QA",
-  "short_name": "SiteCheck",
+  "name": "Slam SiteAudit",
+  "short_name": "SiteAudit",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#14213D",

@@ -25,8 +25,8 @@ export function Registers() {
 
   function exportCsv() {
     const stamp = fileStamp();
-    if (ncrTab) downloadText(toNcrCsv(ncrRows), `sitecheck-ncrs-${stamp}.csv`);
-    else downloadText(toInspectionCsv(inspectionRows, ncrs), `sitecheck-inspections-${stamp}.csv`);
+    if (ncrTab) downloadText(toNcrCsv(ncrRows), `slam-siteaudit-ncrs-${stamp}.csv`);
+    else downloadText(toInspectionCsv(inspectionRows, ncrs), `slam-siteaudit-inspections-${stamp}.csv`);
   }
 
   return (

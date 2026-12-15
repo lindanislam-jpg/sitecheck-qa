@@ -5,8 +5,8 @@ import { useYard } from "../store";
 function Mark() {
   return (
     <span className="brand">
-      <span className="brand-mark" aria-hidden="true">SC</span>
-      <span className="brand-name">SiteCheck <span>QA</span></span>
+      <span className="brand-mark" aria-hidden="true">SA</span>
+      <span className="brand-name">Slam <span>SiteAudit</span></span>
     </span>
   );
 }
@@ -73,7 +73,7 @@ export function Shell() {
       <a className="skip" href="#content">Skip to content</a>
       <header className="topbar">
         <div className="topbar-inner">
-          <Link to="/" aria-label="SiteCheck QA overview"><Mark /></Link>
+          <Link to="/" aria-label="Slam SiteAudit overview"><Mark /></Link>
           <nav className="header-nav" aria-label="Primary">
             <NavLink to="/" end className={overview ? "active" : undefined}>Overview</NavLink>
             <NavLink to="/inspect/new" className={inspect ? "active" : undefined}>Inspect</NavLink>
@@ -136,7 +136,7 @@ export function Page({
     <div className={`${narrow ? "wrap narrow" : "wrap"}${barred ? " has-bar" : ""}`}>
       {children}
       <footer className="footer">
-        <span>SiteCheck QA</span>
+        <span>Slam SiteAudit</span>
         <a href="https://slamai.ie" target="_blank" rel="noopener noreferrer">by SlamAI</a>
       </footer>
     </div>
@@ -145,6 +145,6 @@ export function Page({
 
 export function useTitle(title: string) {
   useEffect(() => {
-    document.title = title === "Overview" ? "SiteCheck QA" : `${title} · SiteCheck QA`;
+    document.title = title === "Overview" ? "Slam SiteAudit" : `${title} · Slam SiteAudit`;
   }, [title]);
 }
