@@ -7,6 +7,7 @@ import { toInspectionCsv, toNcrCsv } from "../csv";
 import { downloadText } from "../download";
 import { fileStamp, formatDate, formatTimestamp, todayInput } from "../format";
 import { compressImage } from "../images";
+import { locationTypeOf, locationWord } from "../location";
 import { filterInspections, filterNcrs, isOverdue, outcomeLabel } from "../logic";
 import { useYard } from "../store";
 import { PRIORITIES, type InspectionQuery, type NcrQuery } from "../types";
@@ -15,7 +16,8 @@ export function Registers() {
   const { tab } = useParams();
   const ncrTab = tab === "ncrs";
   useTitle(ncrTab ? "NCR register" : "Inspection register");
-  const { inspections, ncrs, projects, assignees, closeNcrs } = useYard();
+  const { inspections, ncrs, projects, assignees, branding, closeNcrs } = useYard();
+  const word = locationWord(branding);
   const [inspectionQuery, setInspectionQuery] = useState<InspectionQuery>({ q: "", projectId: "", typeId: "", outcome: "" });
   const [ncrQuery, setNcrQuery] = useState<NcrQuery>({ q: "", projectId: "", status: "", severity: "", priority: "", sort: "status" });
   const [selected, setSelected] = useState<string[]>([]);
@@ -56,7 +58,7 @@ export function Registers() {
             <span>Project</span>
             <select className="select" value={ncrQuery.projectId} onChange={(event) => setNcrQuery({ ...ncrQuery, projectId: event.target.value })}>
               <option value="">All projects</option>
-              {projects.map((project) => <option key={project.id} value={project.id}>{project.code}</option>)}
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {locationTypeOf(project, word)}</option>)}
             </select>
           </label>
           <label className="field">
@@ -104,7 +106,7 @@ export function Registers() {
             <span>Project</span>
             <select className="select" value={inspectionQuery.projectId} onChange={(event) => setInspectionQuery({ ...inspectionQuery, projectId: event.target.value })}>
               <option value="">All projects</option>
-              {projects.map((project) => <option key={project.id} value={project.id}>{project.code}</option>)}
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {locationTypeOf(project, word)}</option>)}
             </select>
           </label>
           <label className="field">

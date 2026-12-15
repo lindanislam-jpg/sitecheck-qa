@@ -165,7 +165,7 @@ export function buildSeed(now: Date): SeedData {
       ncrIds: [],
       responses: respond(hold, {
         "itp-03": { comment: "Heat numbers agree with the MTC pack for the frame beams." },
-        "itp-06": { comment: "Yard QA present at the hold." },
+        "itp-06": { comment: "QA present at the hold." },
         "itp-08": { comment: "Frame is set and bolted. Released for deck plate." },
       }),
     }),

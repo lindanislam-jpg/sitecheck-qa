@@ -218,6 +218,9 @@ export function filterInspections(
         project?.name,
         project?.code,
         project?.client,
+        project?.locationType,
+        project?.locationName,
+        project?.location,
         type?.name,
         type?.shortName,
       ]);
@@ -248,6 +251,9 @@ export function filterNcrs(ncrs: Ncr[], query: NcrQuery, projects: Project[]): N
         project?.name,
         project?.code,
         project?.client,
+        project?.locationType,
+        project?.locationName,
+        project?.location,
       ]);
     })
     .sort((a, b) => {

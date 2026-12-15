@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { DEFAULT_MANAGER, INSPECTION_TYPES, INSPECTORS, SAMPLE_JOINT, typeById } from "../catalog";
 import { Page, useTitle } from "../components/Shell";
 import { todayInput } from "../format";
+import { isPresetLocation, LOCATION_PRESETS, locationLabel, locationTypeOf, locationWord } from "../location";
 import { detailErrors, sortProjects } from "../logic";
 import { useYard } from "../store";
 import type { DraftInput, ProjectSort } from "../types";
@@ -49,6 +50,11 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
   const [projectName, setProjectName] = useState("");
   const [projectCode, setProjectCode] = useState("");
   const [projectLocation, setProjectLocation] = useState("");
+  const initialWord = locationWord(branding);
+  const [locationTypeChoice, setLocationTypeChoice] = useState(isPresetLocation(initialWord) ? initialWord : "custom");
+  const [customLocationType, setCustomLocationType] = useState(isPresetLocation(initialWord) ? "" : initialWord);
+  const [locationName, setLocationName] = useState("");
+  const chosenType = (locationTypeChoice === "custom" ? customLocationType : locationTypeChoice).trim();
   const visibleProjects = sortProjects(
     projects.filter((project) => !clientId || project.clientId === clientId),
     sort,
@@ -68,16 +74,20 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
   async function addProject() {
     setError(null);
     try {
+      if (!chosenType) throw new Error("Choose a location type, or type your own.");
       const project = await createProject({
         clientId,
         name: projectName,
         code: projectCode,
         location: projectLocation,
+        locationType: chosenType,
+        locationName: locationName.trim() || `${chosenType} record`,
       });
       patch({ projectId: project.id });
       setProjectName("");
       setProjectCode("");
       setProjectLocation("");
+      setLocationName("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The project could not be saved.");
     }
@@ -188,9 +198,9 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
                 setClientId(project.clientId);
               }}
             >
-              <span className="choice-kicker">{project.pinned ? "Pinned · " : ""}{project.sector} · {project.code}</span>
+              <span className="choice-kicker">{project.pinned ? "Pinned · " : ""}{locationTypeOf(project, locationWord(branding))} · {project.code}</span>
               <strong>{project.name}</strong>
-              <p>{project.client}. {project.location}.</p>
+              <p>{locationLabel(project, locationWord(branding))}. {project.client}.</p>
             </button>
             {mode === "create" ? (
               <button type="button" className="pin" data-testid={`pin-${project.id}`} onClick={() => void togglePin(project.id)}>
@@ -204,7 +214,29 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
         <div className="inline-add stack">
           <input className="input" data-testid="new-project-name" placeholder="New project name" value={projectName} onChange={(event) => setProjectName(event.target.value)} />
           <input className="input" data-testid="new-project-code" placeholder="Reference" value={projectCode} onChange={(event) => setProjectCode(event.target.value)} />
-          <input className="input" placeholder="Location" value={projectLocation} onChange={(event) => setProjectLocation(event.target.value)} />
+          <label className="field">
+            <span>Location type</span>
+            <select
+              className="select"
+              data-testid="new-location-type"
+              value={locationTypeChoice}
+              onChange={(event) => setLocationTypeChoice(event.target.value)}
+            >
+              {LOCATION_PRESETS.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+              <option value="custom">Custom type</option>
+            </select>
+          </label>
+          {locationTypeChoice === "custom" ? (
+            <input className="input" data-testid="new-location-custom" placeholder="Your location type" value={customLocationType} onChange={(event) => setCustomLocationType(event.target.value)} />
+          ) : null}
+          <input
+            className="input"
+            data-testid="new-location-name"
+            placeholder={`${chosenType || "Factory"} record - Durban Plant 2`}
+            value={locationName}
+            onChange={(event) => setLocationName(event.target.value)}
+          />
+          <input className="input" placeholder="Address" value={projectLocation} onChange={(event) => setProjectLocation(event.target.value)} />
           <button type="button" className="btn btn-navy" data-testid="save-project" onClick={() => void addProject()}>Save project</button>
         </div>
       ) : null}

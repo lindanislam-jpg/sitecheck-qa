@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { SignaturePad } from "../components/SignaturePad";
 import { Page, useTitle } from "../components/Shell";
 import { compressImage } from "../images";
+import { isPresetLocation, LOCATION_PRESETS, locationWord, recordTitle } from "../location";
 import { useYard } from "../store";
 import type { Assignee, Branding, ReportDesign } from "../types";
 
@@ -73,8 +74,36 @@ export function SettingsPage() {
     <Page narrow>
       <p className="kicker">Settings</p>
       <h1 className="page-title">Report branding</h1>
-      <p className="lede">Company details, the default inspector and the PDF design. Stored in this browser.</p>
+      <p className="lede">Company details, the default location word, the inspector and the PDF design. Stored in this browser.</p>
       <hr className="gold-rule" />
+      <label className="field">
+        <span>Default location word</span>
+        <select
+          className="select"
+          data-testid="location-word"
+          value={isPresetLocation(form.locationWord) ? form.locationWord : "custom"}
+          onChange={(event) => {
+            const next = event.target.value;
+            patch({ locationWord: next === "custom" ? "" : next });
+          }}
+        >
+          {LOCATION_PRESETS.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+          <option value="custom">Custom type</option>
+        </select>
+      </label>
+      {isPresetLocation(form.locationWord) ? null : (
+        <label className="field">
+          <span>Custom location word</span>
+          <input
+            className="input"
+            data-testid="location-word-custom"
+            value={form.locationWord}
+            placeholder="Depot"
+            onChange={(event) => patch({ locationWord: event.target.value })}
+          />
+        </label>
+      )}
+      <p className="muted">New locations and the overview use this word. The record title becomes “{recordTitle(locationWord(form))}”.</p>
       <label className="field">
         <span>Company name</span>
         <input className="input" data-testid="brand-company" value={form.companyName} onChange={(event) => patch({ companyName: event.target.value })} />

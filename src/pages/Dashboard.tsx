@@ -2,13 +2,16 @@ import { Link } from "react-router-dom";
 import { typeById } from "../catalog";
 import { PriorityBadge } from "../components/Priority";
 import { formatDate, todayInput } from "../format";
+import { locationLabel, locationWord, recordTitle } from "../location";
 import { isOverdue, outcomeLabel, summarize } from "../logic";
 import { useYard } from "../store";
 import { Page, useTitle } from "../components/Shell";
 
 export function Dashboard() {
   useTitle("Overview");
-  const { inspections, ncrs, projects, removeDraft } = useYard();
+  const { inspections, ncrs, projects, branding, removeDraft } = useYard();
+  const word = locationWord(branding);
+  const places = [...new Set(projects.map((project) => locationLabel(project, word)).filter(Boolean))];
   const summary = summarize(inspections, ncrs, new Date());
   const drafts = inspections
     .filter((inspection) => inspection.status === "draft")
@@ -28,8 +31,8 @@ export function Dashboard() {
   return (
     <Page>
       <p className="kicker">Overview</p>
-      <h1 className="page-title">Yard record</h1>
-      <p className="lede">Harth fabrication yard and the Lowbar workshop. Records stay in this browser.</p>
+      <h1 className="page-title">{recordTitle(word)}</h1>
+      <p className="lede">{places.length ? `${places.join(" · ")}. ` : ""}Records stay in this browser.</p>
       <hr className="gold-rule" />
       <div className="btn-row">
         <Link className="btn btn-gold" to="/inspect/new" data-testid="start-inspection">Start inspection</Link>
@@ -49,7 +52,7 @@ export function Dashboard() {
           </article>
         );
       })}
-      <section className="stats" aria-label="Yard totals">
+      <section className="stats" aria-label={`${recordTitle(word)} totals`}>
         <article className="stat accent">
           <strong className="stat-value">{summary.openNcrs}</strong>
           <span className="stat-label">Open NCRs</span>

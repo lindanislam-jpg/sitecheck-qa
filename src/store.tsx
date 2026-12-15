@@ -50,7 +50,7 @@ interface YardApi {
   closeNcr: (id: string, note: string, photo?: Blob | null) => Promise<void>;
   closeNcrs: (ids: string[], note: string, photo?: Blob | null) => Promise<void>;
   createClient: (name: string) => Promise<Client>;
-  createProject: (input: { clientId: string; name: string; code: string; location: string }) => Promise<Project>;
+  createProject: (input: { clientId: string; name: string; code: string; location: string; locationType: string; locationName: string }) => Promise<Project>;
   togglePin: (projectId: string) => Promise<void>;
   createAssignee: (input: Omit<Assignee, "id">) => Promise<Assignee>;
   saveBranding: (branding: Branding) => Promise<void>;
@@ -93,7 +93,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
     try {
       applyYard(await loadYard());
     } catch (caught) {
-      setError(message(caught, "The yard record could not be opened."));
+      setError(message(caught, "The record could not be opened."));
       setReady(true);
     }
   }, [applyYard]);
@@ -106,7 +106,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       })
       .catch((caught: unknown) => {
         if (cancel) return;
-        setError(message(caught, "The yard record could not be opened."));
+        setError(message(caught, "The record could not be opened."));
         setReady(true);
       });
     return () => {
@@ -203,7 +203,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
     return saved.client;
   }, []);
 
-  const createProject = useCallback(async (input: { clientId: string; name: string; code: string; location: string }) => {
+  const createProject = useCallback(async (input: { clientId: string; name: string; code: string; location: string; locationType: string; locationName: string }) => {
     const saved = await createProjectRecord(input);
     setDirectory(saved.directory);
     return saved.project;
@@ -293,6 +293,6 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
 export function useYard(): YardApi {
   const yard = useContext(YardContext);
-  if (!yard) throw new Error("The yard record is not available.");
+  if (!yard) throw new Error("The record is not available.");
   return yard;
 }

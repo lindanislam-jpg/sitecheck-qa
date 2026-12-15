@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import { formatDate, localDate } from "./format";
+import { locationLabel, locationTypeOf } from "./location";
 import { isOverdue, isSignature, tally } from "./logic";
 import type { Assignee, Branding, Inspection, InspectionType, Ncr, Priority, Project } from "./types";
 
@@ -285,7 +286,7 @@ export async function buildReportPdf(input: {
   const cells: Array<{ label: string; value: string }> = [
     { label: "Project", value: project.name },
     { label: "Client", value: project.client },
-    { label: "Location", value: project.location },
+    { label: locationTypeOf(project, branding.locationWord), value: [locationLabel(project, branding.locationWord), project.location].filter(Boolean).join(" · ") },
     { label: "Area", value: inspection.area },
     { label: type.referenceLabel, value: inspection.reference },
     { label: type.documentLabel, value: inspection.documentRef || "Not recorded" },
@@ -586,6 +587,13 @@ export async function buildReportPdf(input: {
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page += 1) {
     doc.setPage(page);
+    doc.saveGraphicsState();
+    doc.setGState(doc.GState({ opacity: 0.16 }));
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(26);
+    ink(NAVY);
+    doc.text("DEMO - NOT FOR ISSUE", 105, 160, { align: "center", angle: 32 });
+    doc.restoreGraphicsState();
     draw(GOLD);
     doc.setLineWidth(0.4);
     doc.line(MARGIN, 284, 210 - MARGIN, 284);

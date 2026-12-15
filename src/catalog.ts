@@ -43,6 +43,7 @@ export const DEFAULT_BRANDING: Branding = {
   signature: null,
   design: "classic",
   logo: null,
+  locationWord: "Yard",
 };
 
 export const PROJECTS: Project[] = [
@@ -52,6 +53,8 @@ export const PROJECTS: Project[] = [
     name: "Harth Module HY-220",
     clientId: "client-pellam",
     client: "Pellam Process Modules",
+    locationType: "Yard",
+    locationName: "Yard record - Harth Module",
     location: "Harth Fabrication Yard, Bay 3, Wharf Road",
     contract: "HY-220-FAB-04",
     sector: "Process module",
@@ -65,6 +68,8 @@ export const PROJECTS: Project[] = [
     name: "Lowbar Decline Gallery",
     clientId: "client-cinderwell",
     client: "Cinderwell Mining",
+    locationType: "Workshop",
+    locationName: "Workshop record - Lowbar",
     location: "Lowbar Surface Workshop, Bay 2",
     contract: "LG-07-STEEL",
     sector: "Mining steelwork",

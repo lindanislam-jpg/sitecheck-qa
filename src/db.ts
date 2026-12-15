@@ -5,7 +5,7 @@ import type { Assignee, Branding, Client, Counters, Directory, DraftInput, Inspe
 
 const DB_NAME = "sitecheck-qa";
 const DB_VERSION = 1;
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 
 interface StateRow {
   id: "state";
@@ -55,7 +55,7 @@ export function openDb(): Promise<IDBDatabase> {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => {
         databasePromise = null;
-        reject(storageError(request.error, "This browser could not open the yard record."));
+        reject(storageError(request.error, "This browser could not open the record."));
       };
     });
   }
@@ -145,7 +145,7 @@ export async function readYard(db: IDBDatabase): Promise<YardSnapshot> {
     directoryRequest.onsuccess = () => {
       const row = directoryRequest.result as DirectoryRow | undefined;
       if (!row) {
-        fail(new Error("The yard record is not ready. Reset the demo and try again."));
+        fail(new Error("The record is not ready. Reset the demo and try again."));
         return;
       }
       directory = { clients: row.clients, projects: row.projects, assignees: row.assignees, branding: row.branding };
@@ -289,6 +289,8 @@ export async function createProject(input: {
   name: string;
   code: string;
   location: string;
+  locationType: string;
+  locationName: string;
 }): Promise<{ directory: Directory; project: Project }> {
   const directory = await requireDirectory();
   const client = directory.clients.find((entry) => entry.id === input.clientId);
@@ -303,6 +305,8 @@ export async function createProject(input: {
     name: name.slice(0, 80),
     clientId: client.id,
     client: client.name,
+    locationType: (input.locationType.trim() || directory.branding.locationWord || "Yard").slice(0, 40),
+    locationName: input.locationName.trim().slice(0, 120),
     location: input.location.trim().slice(0, 120),
     contract: "",
     sector: "Project",
@@ -355,6 +359,7 @@ export async function saveBranding(branding: Branding): Promise<Directory> {
       signature: branding.signature,
       design: branding.design,
       logo: branding.logo,
+      locationWord: (branding.locationWord?.trim() || "Yard").slice(0, 40),
     },
   };
   await putDirectory(next);
@@ -373,7 +378,7 @@ export async function createDraft(input: DraftInput): Promise<Inspection> {
     request.onsuccess = () => {
       const counters = request.result as Counters | undefined;
       if (!counters) {
-        fail(new Error("The yard record is not ready. Reset the demo and try again."));
+        fail(new Error("The record is not ready. Reset the demo and try again."));
         return;
       }
       const year = new Date().getFullYear();
@@ -585,7 +590,7 @@ export async function submitInspection(incoming: Inspection): Promise<SubmitResu
       countersRequest.onsuccess = () => {
         const counters = countersRequest.result as Counters | undefined;
         if (!counters) {
-          fail(new Error("The yard record is not ready. Reset the demo and try again."));
+          fail(new Error("The record is not ready. Reset the demo and try again."));
           return;
         }
         const now = new Date().toISOString();

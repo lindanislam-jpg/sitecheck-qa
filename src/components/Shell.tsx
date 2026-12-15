@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { locationWord, recordTitle } from "../location";
 import { useYard } from "../store";
 import { InstallBanner } from "./InstallBanner";
 
@@ -12,11 +13,11 @@ function Mark() {
   );
 }
 
-export function BootScreen({ message, onRetry }: { message?: string; onRetry?: () => void }) {
+export function BootScreen({ message, onRetry, word = "Yard" }: { message?: string; onRetry?: () => void; word?: string }) {
   return (
     <div className="boot">
       <Mark />
-      <p>{message ?? "Loading the yard record"}</p>
+      <p>{message ?? `Loading the ${recordTitle(word).toLowerCase()}`}</p>
       {onRetry ? (
         <button type="button" className="btn btn-gold" onClick={onRetry}>
           Try again
@@ -41,7 +42,8 @@ function Icon({ name }: { name: "home" | "check" | "list" | "plans" }) {
 }
 
 export function Shell() {
-  const { reset } = useYard();
+  const { reset, branding } = useYard();
+  const word = locationWord(branding);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -76,6 +78,9 @@ export function Shell() {
     <div className="app">
       <a className="skip" href="#content">Skip to content</a>
       <header className="topbar">
+        <Link className="demo-banner" to="/plans">
+          Demo with sample data. See Plans to use Slam Witness on your projects.
+        </Link>
         <div className="topbar-inner">
           <Link to="/" aria-label="Slam Witness overview"><Mark /></Link>
           <nav className="header-nav" aria-label="Primary">
@@ -121,7 +126,7 @@ export function Shell() {
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="reset-title">Reset the demo?</h2>
-            <p>This clears inspections, non-conformances and photos stored in this browser, then restores the sample yard record.</p>
+            <p>This clears inspections, non-conformances and photos stored in this browser, then restores the sample {recordTitle(word).toLowerCase()}.</p>
             <div className="modal-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
               <button type="button" className="btn btn-gold" data-testid="confirm-reset" onClick={() => void confirmReset()} disabled={busy}>

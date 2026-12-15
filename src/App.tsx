@@ -10,6 +10,7 @@ import { PlansPage } from "./pages/PlansPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Registers } from "./pages/Registers";
 import { ReviewPage } from "./pages/ReviewPage";
+import { locationWord } from "./location";
 import { useYard } from "./store";
 
 function NotFound() {
@@ -22,8 +23,9 @@ function NotFound() {
 }
 
 function Gate() {
-  const { ready, error, reload } = useYard();
-  if (!ready) return <BootScreen />;
+  const { ready, error, reload, branding } = useYard();
+  const word = locationWord(branding);
+  if (!ready) return <BootScreen word={word} />;
   if (error) return <BootScreen message={error} onRetry={() => void reload()} />;
   return (
     <BrowserRouter>

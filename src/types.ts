@@ -56,6 +56,7 @@ export interface Branding {
   signature: string | null;
   design: ReportDesign;
   logo: Blob | null;
+  locationWord: string;
 }
 
 export interface Project {
@@ -64,6 +65,8 @@ export interface Project {
   name: string;
   clientId: string;
   client: string;
+  locationType: string;
+  locationName: string;
   location: string;
   contract: string;
   sector: string;

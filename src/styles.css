@@ -86,6 +86,20 @@ a { color: inherit; }
   padding-top: env(safe-area-inset-top);
 }
 
+.demo-banner {
+  display: block;
+  background: var(--gold);
+  color: var(--navy);
+  text-align: center;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 7px 14px;
+}
+
+.demo-banner:hover { background: #ffb31f; }
+
 .topbar-inner {
   height: 58px;
   display: flex;

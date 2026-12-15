@@ -5,6 +5,7 @@ import { PriorityBadge } from "../components/Priority";
 import { Page, useTitle } from "../components/Shell";
 import { listPhotos } from "../db";
 import { formatDate } from "../format";
+import { locationLabel, locationTypeOf, locationWord } from "../location";
 import { isSignature, tally } from "../logic";
 import { downloadInspectionReport, shareInspectionReport } from "../report";
 import { useYard } from "../store";
@@ -23,7 +24,7 @@ function Still({ photo }: { photo: PhotoRecord }) {
 export function InspectionDetail() {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
-  const { inspections, ncrs, projects } = useYard();
+  const { inspections, ncrs, projects, branding } = useYard();
   const inspection = inspections.find((item) => item.id === id);
   const project = inspection ? projects.find((item) => item.id === inspection.projectId) : undefined;
   const type = inspection ? typeById(inspection.typeId) : undefined;
@@ -126,7 +127,8 @@ export function InspectionDetail() {
       </div>
       <dl className="detail-list">
         <div><dt>Client</dt><dd>{project.client}</dd></div>
-        <div><dt>Location</dt><dd>{project.location}</dd></div>
+        <div><dt>{locationTypeOf(project, locationWord(branding))}</dt><dd>{locationLabel(project, locationWord(branding))}</dd></div>
+        <div><dt>Address</dt><dd>{project.location || "Not recorded"}</dd></div>
         <div><dt>Area</dt><dd>{inspection.area}</dd></div>
         <div><dt>{type.documentLabel}</dt><dd>{inspection.documentRef || "Not recorded"}</dd></div>
         <div><dt>Inspector</dt><dd>{inspection.inspectorName}</dd></div>
