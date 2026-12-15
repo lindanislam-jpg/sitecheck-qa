@@ -27,6 +27,7 @@ const BOTTOM = 276;
 export interface ReportPhoto {
   itemId: string;
   blob: Blob;
+  caption?: string;
 }
 
 interface EmbeddedPhoto {
@@ -35,6 +36,7 @@ interface EmbeddedPhoto {
   format: "PNG" | "JPEG";
   width: number;
   height: number;
+  caption?: string;
 }
 
 function pdfSafe(value: string): string {
@@ -127,6 +129,7 @@ export async function buildReportPdf(input: {
         format: imageFormat(dataUrl),
         width: props.width,
         height: props.height,
+        caption: photo.caption,
       });
     } catch {
       /* skip a photo that cannot be embedded */
@@ -448,10 +451,35 @@ export async function buildReportPdf(input: {
         doc.setFontSize(8);
         ink(MUTED);
         const caption = shots.length > 1 ? `${item.code}  ${item.title}  (${shotIndex + 1})` : `${item.code}  ${item.title}`;
-        doc.text(pdfSafe(caption), MARGIN, y + imageH + 4.5);
+        const note = photo.caption ? `${caption} · ${photo.caption}` : caption;
+        doc.text(pdfSafe(note), MARGIN, y + imageH + 4.5);
         y += block;
       });
     }
+    const projectShots = embedded.filter((photo) => photo.itemId === "project");
+    projectShots.forEach((photo, shotIndex) => {
+      const maxW = 120;
+      const maxH = 74;
+      let imageW = maxW;
+      let imageH = (maxW * photo.height) / Math.max(photo.width, 1);
+      if (imageH > maxH) {
+        imageH = maxH;
+        imageW = (maxH * photo.width) / Math.max(photo.height, 1);
+      }
+      const block = imageH + 8;
+      need(block + 2);
+      try {
+        doc.addImage(photo.dataUrl, photo.format, MARGIN, y, imageW, imageH);
+      } catch {
+        return;
+      }
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      ink(MUTED);
+      const label = photo.caption ? `Project · ${photo.caption}` : `Project photo ${shotIndex + 1}`;
+      doc.text(pdfSafe(label), MARGIN, y + imageH + 4.5);
+      y += block;
+    });
   }
 
   y += 2;

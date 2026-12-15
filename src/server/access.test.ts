@@ -80,6 +80,20 @@ describe("company isolation", () => {
     const joined = await call("invites/accept", { token, name: "Malik Okonkwo", password: "correct-horse" });
     expect(joined.status).toBe(201);
 
+    const client = await call("clients", { name: "Cinderwell Mining" }, cookie);
+    expect(client.status).toBe(201);
+    const clientBody = await client.json() as { id: string };
+    const project = await call("projects", {
+      name: "North spool frame",
+      clientId: clientBody.id,
+      locationType: "Factory",
+      locationName: "Factory record - Durban Plant 2",
+    }, cookie);
+    expect(project.status).toBe(201);
+    const hidden = await call("projects", undefined, otherCookie);
+    const hiddenBody = await hidden.json() as { projects: unknown[] };
+    expect(hiddenBody.projects).toHaveLength(0);
+
     const flooded = await call("sync", { ops: Array.from({ length: 21 }, () => ({ kind: "inspection", payload: {} })) }, cookie);
     expect(flooded.status).toBe(413);
     const photo = await call("photos", { inspectionId: "none", content: "x".repeat(1_800_001) }, cookie);

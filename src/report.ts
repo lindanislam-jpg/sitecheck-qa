@@ -9,6 +9,8 @@ async function makeReport(inspection: Inspection, ncrs: Ncr[]) {
   const type = typeById(inspection.typeId);
   if (!project || !type) throw new Error("This record is missing its project.");
   const photos = await listPhotos(inspection.id);
+  const projectPhotos = await listPhotos(`project:${project.id}`);
+  for (const photo of projectPhotos) photos.push(photo);
   const linked = ncrs
     .filter((ncr) => ncr.inspectionId === inspection.id)
     .sort((a, b) => a.number.localeCompare(b.number));

@@ -4,6 +4,7 @@ import { PriorityBadge } from "../components/Priority";
 import { formatDate, todayInput } from "../format";
 import { locationLabel, locationWord, recordTitle } from "../location";
 import { isOverdue, outcomeLabel, summarize } from "../logic";
+import { activeProjects } from "./ProjectsPage";
 import { useYard } from "../store";
 import { Page, useTitle } from "../components/Shell";
 
@@ -11,7 +12,8 @@ export function Dashboard() {
   useTitle("Overview");
   const { inspections, ncrs, projects, branding, removeDraft } = useYard();
   const word = locationWord(branding);
-  const places = [...new Set(projects.map((project) => locationLabel(project, word)).filter(Boolean))];
+  const openProjects = activeProjects(projects);
+  const places = [...new Set(openProjects.map((project) => locationLabel(project, word)).filter(Boolean))];
   const summary = summarize(inspections, ncrs, new Date());
   const drafts = inspections
     .filter((inspection) => inspection.status === "draft")
@@ -35,8 +37,27 @@ export function Dashboard() {
       <p className="lede">{places.length ? `${places.join(" · ")}. ` : ""}Records stay in this browser.</p>
       <hr className="gold-rule" />
       <div className="btn-row">
-        <Link className="btn btn-gold" to="/inspect/new" data-testid="start-inspection">Start inspection</Link>
+        <Link className="btn btn-gold" to="/projects/new" data-testid="new-project">+ New project</Link>
+        <Link className="btn btn-navy" to="/inspect/new" data-testid="start-inspection">Start inspection</Link>
       </div>
+      {openProjects.length === 0 ? (
+        <article className="draft-card">
+          <h2>No projects yet</h2>
+          <p>Start a project, then add inspections and witness points.</p>
+          <Link className="btn btn-gold" to="/projects/new" data-testid="start-first-project">Start your first project</Link>
+        </article>
+      ) : (
+        <section className="panel">
+          <h2>Projects</h2>
+          {openProjects.slice(0, 5).map((project) => (
+            <Link className="panel-link" to={`/projects/${project.id}`} key={project.id}>
+              <strong>{project.name}</strong>
+              <span>{project.code} · {project.client}</span>
+            </Link>
+          ))}
+          <Link className="panel-link" to="/projects"><strong>All projects</strong></Link>
+        </section>
+      )}
       {drafts.map((draft) => {
         const project = projects.find((entry) => entry.id === draft.projectId);
         const type = typeById(draft.typeId);

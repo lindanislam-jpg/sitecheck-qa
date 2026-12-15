@@ -547,6 +547,28 @@ main {
   cursor: pointer;
 }
 
+.photo-capture { display: grid; gap: 8px; margin-top: 12px; }
+.photo-capture .btn { width: 100%; }
+.photo-grid { display: grid; gap: 12px; margin-top: 12px; }
+.photo-card { display: grid; gap: 6px; justify-items: start; }
+.camera-live {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #14213D;
+  display: grid;
+  align-content: end;
+  gap: 10px;
+  padding: 16px;
+}
+.camera-live video {
+  width: 100%;
+  height: min(70vh, 520px);
+  object-fit: cover;
+  background: #000;
+  border-radius: 12px;
+}
+
 .photo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 .photo-actions button {

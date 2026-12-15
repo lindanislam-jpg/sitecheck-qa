@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Link, Navigate, useNavigate } from "../paths";
 import { typeById } from "../catalog";
+import { CameraActions } from "../components/CameraActions";
 import { MarkupPad } from "../components/MarkupPad";
 import { PriorityPicker } from "../components/Priority";
 import { Page, useTitle } from "../components/Shell";
 import { listPhotos } from "../db";
-import { compressImage, samplePhoto } from "../images";
+import { samplePhoto } from "../images";
 import { tally } from "../logic";
 import { useYard } from "../store";
 import type { Inspection, PhotoRecord, Priority, Response, Severity, Verdict } from "../types";
@@ -30,16 +31,13 @@ export function ChecklistPage() {
   useTitle("Checklist");
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const { inspections, projects, saveDraft, addPhoto, removePhoto } = useYard();
+  const { inspections, projects, saveDraft, addPhoto, removePhoto, updatePhotoCaption } = useYard();
   const saved = inspections.find((inspection) => inspection.id === id);
   const [draft, setDraft] = useState<Inspection | null>(saved ?? null);
   const [photos, setPhotos] = useState<PhotoRecord[]>([]);
   const [saveLabel, setSaveLabel] = useState("Saved");
   const [itemError, setItemError] = useState<Record<string, string>>({});
   const removed = useRef(new Set<string>());
-  const targetItem = useRef<string | null>(null);
-  const cameraRef = useRef<HTMLInputElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const [markup, setMarkup] = useState<{ itemId: string; blob: Blob; name: string } | null>(null);
 
   useEffect(() => {
@@ -100,21 +98,6 @@ export function ChecklistPage() {
           }
         : current,
     );
-  }
-
-  async function onFile(file: File | undefined) {
-    const itemId = targetItem.current;
-    if (!file || !itemId) return;
-    setItemError((current) => ({ ...current, [itemId]: "" }));
-    try {
-      const blob = await compressImage(file);
-      setMarkup({ itemId, blob, name: file.name || "photo.jpg" });
-    } catch (caught) {
-      setItemError((current) => ({
-        ...current,
-        [itemId]: caught instanceof Error ? caught.message : "The photo could not be stored.",
-      }));
-    }
   }
 
   async function useSample(itemId: string) {
@@ -254,8 +237,8 @@ export function ChecklistPage() {
               {itemPhotos.length > 0 ? (
                 <div className="photos">
                   {itemPhotos.map((photo) => (
+                    <div className="photo-card" key={photo.id}>
                     <Thumb
-                      key={photo.id}
                       photo={photo}
                       onRemove={() => {
                         removed.current.add(photo.id);
@@ -275,56 +258,32 @@ export function ChecklistPage() {
                         void removePhoto(draft.id, photo.id);
                       }}
                     />
+                    <input
+                      className="input"
+                      placeholder="Caption"
+                      defaultValue={photo.caption || ""}
+                      data-testid={`caption-${photo.id}`}
+                      onBlur={(event) => void updatePhotoCaption(photo.id, event.target.value)}
+                    />
+                    </div>
                   ))}
                 </div>
               ) : null}
-              <div className="photo-actions">
-                <button
-                  type="button"
-                  data-testid={`camera-${item.id}`}
-                  onClick={() => {
-                    targetItem.current = item.id;
-                    if (cameraRef.current) cameraRef.current.value = "";
-                    cameraRef.current?.click();
-                  }}
-                >
-                  Camera
-                </button>
-                <button
-                  type="button"
-                  data-testid={`upload-${item.id}`}
-                  onClick={() => {
-                    targetItem.current = item.id;
-                    if (fileRef.current) fileRef.current.value = "";
-                    fileRef.current?.click();
-                  }}
-                >
-                  Upload
-                </button>
-                <button type="button" data-testid={`sample-photo-${item.id}`} onClick={() => void useSample(item.id)}>
-                  Sample
-                </button>
-              </div>
+              <CameraActions
+                testId={item.id}
+                onPhoto={async (blob, name) => {
+                  setItemError((current) => ({ ...current, [item.id]: "" }));
+                  setMarkup({ itemId: item.id, blob, name });
+                }}
+              />
+              <button type="button" className="btn btn-ghost" data-testid={`sample-photo-${item.id}`} onClick={() => void useSample(item.id)}>
+                Sample
+              </button>
               {itemError[item.id] ? <p className="item-error">{itemError[item.id]}</p> : null}
             </article>
           );
         })}
       </div>
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        hidden
-        onChange={(event) => void onFile(event.target.files?.[0])}
-      />
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(event) => void onFile(event.target.files?.[0])}
-      />
       <div className="actionbar">
         <div className="actionbar-inner">
           <div className="actionbar-copy">

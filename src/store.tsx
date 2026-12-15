@@ -5,7 +5,11 @@ import {
   createAssignee as createAssigneeRecord,
   createClient as createClientRecord,
   createDraft as createDraftRecord,
+  addProjectPhoto as addProjectPhotoRecord,
   createProject as createProjectRecord,
+  deleteStoredPhoto,
+  updatePhotoCaption as updatePhotoCaptionRecord,
+  updateProject as updateProjectRecord,
   deleteDraft as deleteDraftRecord,
   loadYard,
   removePhoto as removePhotoRecord,
@@ -19,7 +23,7 @@ import {
   type StoredPhoto,
 } from "./db";
 import { createQueue } from "./queue";
-import type { Assignee, Branding, Client, Directory, DraftInput, Inspection, Ncr, Priority, Project } from "./types";
+import type { Assignee, Branding, Client, Directory, DraftInput, Inspection, Ncr, PhotoRecord, Priority, Project } from "./types";
 import { DEFAULT_BRANDING } from "./catalog";
 
 const EMPTY_DIRECTORY: Directory = {
@@ -50,7 +54,11 @@ interface YardApi {
   closeNcr: (id: string, note: string, photo?: Blob | null) => Promise<void>;
   closeNcrs: (ids: string[], note: string, photo?: Blob | null) => Promise<void>;
   createClient: (name: string) => Promise<Client>;
-  createProject: (input: { clientId: string; name: string; code: string; location: string; locationType: string; locationName: string }) => Promise<Project>;
+  createProject: (input: { clientId: string; name: string; code: string; location: string; locationType: string; locationName: string; startDate?: string; assigneeName?: string }) => Promise<Project>;
+  updateProject: (projectId: string, patch: Partial<Pick<Project, "name" | "code" | "clientId" | "location" | "locationType" | "locationName" | "startDate" | "assigneeName" | "status">>) => Promise<Project>;
+  addProjectPhoto: (projectId: string, blob: Blob, name: string) => Promise<PhotoRecord>;
+  updatePhotoCaption: (photoId: string, caption: string) => Promise<void>;
+  deleteProjectPhoto: (photoId: string) => Promise<void>;
   togglePin: (projectId: string) => Promise<void>;
   createAssignee: (input: Omit<Assignee, "id">) => Promise<Assignee>;
   saveBranding: (branding: Branding) => Promise<void>;
@@ -203,10 +211,28 @@ export function YardProvider({ children }: { children: ReactNode }) {
     return saved.client;
   }, []);
 
-  const createProject = useCallback(async (input: { clientId: string; name: string; code: string; location: string; locationType: string; locationName: string }) => {
+  const createProject = useCallback(async (input: { clientId: string; name: string; code: string; location: string; locationType: string; locationName: string; startDate?: string; assigneeName?: string }) => {
     const saved = await createProjectRecord(input);
     setDirectory(saved.directory);
     return saved.project;
+  }, []);
+
+  const updateProject = useCallback(async (projectId: string, patch: Partial<Pick<Project, "name" | "code" | "clientId" | "location" | "locationType" | "locationName" | "startDate" | "assigneeName" | "status">>) => {
+    const saved = await updateProjectRecord(projectId, patch);
+    setDirectory(saved.directory);
+    return saved.project;
+  }, []);
+
+  const addProjectPhoto = useCallback(async (projectId: string, blob: Blob, name: string) => {
+    return addProjectPhotoRecord(projectId, blob, name);
+  }, []);
+
+  const updatePhotoCaption = useCallback(async (photoId: string, caption: string) => {
+    await updatePhotoCaptionRecord(photoId, caption);
+  }, []);
+
+  const deleteProjectPhoto = useCallback(async (photoId: string) => {
+    await deleteStoredPhoto(photoId);
   }, []);
 
   const togglePin = useCallback(async (projectId: string) => {
@@ -259,6 +285,10 @@ export function YardProvider({ children }: { children: ReactNode }) {
       closeNcrs,
       createClient,
       createProject,
+      updateProject,
+      addProjectPhoto,
+      updatePhotoCaption,
+      deleteProjectPhoto,
       togglePin,
       createAssignee,
       saveBranding,
@@ -282,6 +312,10 @@ export function YardProvider({ children }: { children: ReactNode }) {
       closeNcrs,
       createClient,
       createProject,
+      updateProject,
+      addProjectPhoto,
+      updatePhotoCaption,
+      deleteProjectPhoto,
       togglePin,
       createAssignee,
       saveBranding,

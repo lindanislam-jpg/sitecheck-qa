@@ -192,12 +192,20 @@ export async function handleApi(request: Request, path: string): Promise<Respons
     if (path === "invites" && method === "GET") return await listInvites(actor);
     if (path === "locations" && method === "GET") return await listLocations(actor);
     if (path === "locations" && method === "POST") return await createLocation(request, actor, sub);
+    if (path === "clients" && method === "GET") return await listClients(actor);
+    if (path === "clients" && method === "POST") return await createClientRecord(request, actor, sub);
+    if (path === "projects" && method === "GET") return await listProjects(actor);
+    if (path === "projects" && method === "POST") return await createProjectRecord(request, actor, sub);
+    if (path.startsWith("projects/") && method === "PATCH") return await updateProjectRecord(request, actor, sub, path.split("/")[1] ?? "");
     if (path === "inspections" && method === "GET") return await listInspections(actor);
     if (path === "inspections" && method === "POST") return await saveInspection(request, actor, sub);
     if (path.startsWith("inspections/") && method === "PATCH") return await saveInspection(request, actor, sub, path.split("/")[1]);
     if (path === "ncrs" && method === "POST") return await closeOrCreateNcr(request, actor, sub);
+    if (path === "photos" && method === "GET") return await listPhotoMeta(actor, request);
     if (path === "photos" && method === "POST") return await savePhoto(request, actor, sub);
     if (path.startsWith("photos/") && method === "GET") return await readPhoto(actor, path.split("/")[1] ?? "");
+    if (path.startsWith("photos/") && method === "PATCH") return await captionPhoto(request, actor, path.split("/")[1] ?? "");
+    if (path.startsWith("photos/") && method === "DELETE") return await deletePhoto(actor, path.split("/")[1] ?? "");
     if (path === "sync" && method === "POST") return await syncPush(request, actor, sub);
     if (path === "billing/checkout" && method === "POST") return await checkout(request, actor, sub);
     if (path === "billing/deactivate" && method === "POST") return await deactivate(actor);
@@ -519,6 +527,84 @@ async function closeOrCreateNcr(request: Request, actor: Actor, sub: Subscriptio
   return json({ id: ncrId, number }, 201);
 }
 
+async function listClients(actor: Actor): Promise<Response> {
+  const rows = await sql("select id, name from clients where company_id = $1 order by name", [actor.companyId]);
+  return json({ clients: rows });
+}
+
+async function createClientRecord(request: Request, actor: Actor, sub: SubscriptionState): Promise<Response> {
+  const blocked = requireFull(sub);
+  if (blocked) return blocked;
+  const body = await readJson(request);
+  const name = text(body.name, 80);
+  if (name.length < 2) return json({ error: "Enter the client name." }, 400);
+  const id = crypto.randomUUID();
+  await sql("insert into clients (id, company_id, name) values ($1,$2,$3)", [id, actor.companyId, name]);
+  await audit(actor, actor.companyId, "created", "client", id, { name });
+  return json({ id, name }, 201);
+}
+
+async function listProjects(actor: Actor): Promise<Response> {
+  const rows = await sql(
+    `select p.id, p.name, p.code, p.client_id, coalesce(c.name, '') as client, p.location_type, p.location_name, p.address, p.start_date, p.assignee_name, p.status, p.created_at
+     from projects p left join clients c on c.id = p.client_id and c.company_id = p.company_id
+     where p.company_id = $1 order by p.created_at desc`,
+    [actor.companyId],
+  );
+  return json({ projects: rows });
+}
+
+async function createProjectRecord(request: Request, actor: Actor, sub: SubscriptionState): Promise<Response> {
+  const blocked = requireFull(sub);
+  if (blocked) return blocked;
+  const body = await readJson(request);
+  const name = text(body.name, 80);
+  const clientId = text(body.clientId, 80);
+  const locationType = text(body.locationType, 40);
+  const locationName = text(body.locationName, 120);
+  if (name.length < 2) return json({ error: "Enter the project name." }, 400);
+  if (locationType.length < 2 || locationName.length < 2) return json({ error: "Choose a location type and name." }, 400);
+  const owned = await sql("select id from clients where id = $1 and company_id = $2", [clientId, actor.companyId]);
+  if (!owned[0]) return json({ error: "Choose a client." }, 400);
+  const count = await sql<{ n: number }>("select count(*)::int as n from projects where company_id = $1", [actor.companyId]);
+  const code = text(body.code, 40) || `PRJ-${new Date().getFullYear()}-${String((count[0]?.n ?? 0) + 1).padStart(3, "0")}`;
+  const id = crypto.randomUUID();
+  await sql(
+    `insert into projects (id, company_id, client_id, name, code, location_type, location_name, address, start_date, assignee_name, status)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'active')`,
+    [id, actor.companyId, clientId, name, code, locationType, locationName, text(body.address, 160), text(body.startDate, 20), text(body.assigneeName, 80)],
+  );
+  await audit(actor, actor.companyId, "created", "project", id, { name });
+  return json({ id, name, code }, 201);
+}
+
+async function updateProjectRecord(request: Request, actor: Actor, sub: SubscriptionState, id: string): Promise<Response> {
+  const blocked = requireFull(sub);
+  if (blocked) return blocked;
+  const body = await readJson(request);
+  const current = await sql<{ id: string }>("select id from projects where id = $1 and company_id = $2", [id, actor.companyId]);
+  if (!current[0]) return json({ error: "That project was not found." }, 404);
+  const status = text(body.status, 20);
+  if (status === "archived" || status === "active") {
+    await sql("update projects set status = $1 where id = $2 and company_id = $3", [status, id, actor.companyId]);
+  }
+  if (text(body.name, 80)) {
+    const clientId = text(body.clientId, 80);
+    if (clientId) {
+      const owned = await sql("select id from clients where id = $1 and company_id = $2", [clientId, actor.companyId]);
+      if (!owned[0]) return json({ error: "Choose a client." }, 400);
+    }
+    await sql(
+      `update projects set name = $1, code = coalesce(nullif($2, ''), code), client_id = coalesce(nullif($3, ''), client_id),
+        location_type = $4, location_name = $5, address = $6, start_date = $7, assignee_name = $8
+       where id = $9 and company_id = $10`,
+      [text(body.name, 80), text(body.code, 40), clientId, text(body.locationType, 40), text(body.locationName, 120), text(body.address, 160), text(body.startDate, 20), text(body.assigneeName, 80), id, actor.companyId],
+    );
+  }
+  await audit(actor, actor.companyId, status === "archived" ? "archived" : "updated", "project", id, {});
+  return json({ id });
+}
+
 async function savePhoto(request: Request, actor: Actor, sub: SubscriptionState): Promise<Response> {
   const blocked = requireFull(sub);
   if (blocked) return blocked;
@@ -528,14 +614,55 @@ async function savePhoto(request: Request, actor: Actor, sub: SubscriptionState)
   const content = text(body.content, 1_800_000);
   if (typeof body.content === "string" && body.content.length > 1_800_000) return json({ error: "That photo is too large." }, 413);
   const inspectionId = text(body.inspectionId, 80);
-  const owned = await sql("select id from inspections where id = $1 and company_id = $2", [inspectionId, actor.companyId]);
-  if (!owned[0] || content.length < 20) return json({ error: "The photo could not be stored." }, 400);
+  const projectId = text(body.projectId, 80);
+  const itemId = text(body.itemId, 40) || (projectId ? "project" : "");
+  if (content.length < 20) return json({ error: "The photo could not be stored." }, 400);
+  if (projectId) {
+    const owned = await sql("select id from projects where id = $1 and company_id = $2", [projectId, actor.companyId]);
+    if (!owned[0]) return json({ error: "That project was not found." }, 404);
+    const count = await sql<{ n: number }>("select count(*)::int as n from photos where company_id = $1 and project_id = $2", [actor.companyId, projectId]);
+    if ((count[0]?.n ?? 0) >= 24) return json({ error: "Twenty-four photos on a project is the limit." }, 400);
+  } else if (inspectionId) {
+    const owned = await sql("select id from inspections where id = $1 and company_id = $2", [inspectionId, actor.companyId]);
+    if (!owned[0]) return json({ error: "The photo could not be stored." }, 400);
+  } else {
+    return json({ error: "The photo could not be stored." }, 400);
+  }
   const id = crypto.randomUUID();
+  const takenAt = text(body.takenAt, 40) || new Date().toISOString();
   await sql(
-    "insert into photos (id, company_id, inspection_id, name, content_type, content) values ($1,$2,$3,$4,$5,$6)",
-    [id, actor.companyId, inspectionId, text(body.name, 80) || "photo.jpg", "image/jpeg", content],
+    `insert into photos (id, company_id, inspection_id, project_id, item_id, name, content_type, content, caption, taken_at)
+     values ($1,$2,$3,$4,$5,$6,'image/jpeg',$7,$8,$9)`,
+    [id, actor.companyId, inspectionId || null, projectId || null, itemId, text(body.name, 80) || "photo.jpg", content, text(body.caption, 200), takenAt],
   );
-  return json({ id }, 201);
+  return json({ id, takenAt }, 201);
+}
+
+async function listPhotoMeta(actor: Actor, request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const projectId = text(url.searchParams.get("projectId"), 80);
+  const inspectionId = text(url.searchParams.get("inspectionId"), 80);
+  if (!projectId && !inspectionId) return json({ photos: [] });
+  const rows = await sql(
+    `select id, name, caption, item_id, taken_at from photos
+     where company_id = $1 and (($2 <> '' and project_id = $2) or ($3 <> '' and inspection_id = $3))
+     order by taken_at`,
+    [actor.companyId, projectId, inspectionId],
+  );
+  return json({ photos: rows });
+}
+
+async function captionPhoto(request: Request, actor: Actor, id: string): Promise<Response> {
+  const body = await readJson(request);
+  const rows = await sql("update photos set caption = $1 where id = $2 and company_id = $3 returning id", [text(body.caption, 200), id, actor.companyId]);
+  if (!rows[0]) return json({ error: "Not found." }, 404);
+  return json({ id });
+}
+
+async function deletePhoto(actor: Actor, id: string): Promise<Response> {
+  const rows = await sql("delete from photos where id = $1 and company_id = $2 returning id", [id, actor.companyId]);
+  if (!rows[0]) return json({ error: "Not found." }, 404);
+  return json({ id });
 }
 
 async function readPhoto(actor: Actor, id: string): Promise<Response> {
@@ -560,6 +687,11 @@ async function syncPush(request: Request, actor: Actor, sub: SubscriptionState):
   for (const op of ops) {
     if (!op || typeof op !== "object") continue;
     const record = op as Record<string, unknown>;
+    if (record.kind === "photo") {
+      const saved = await savePhoto(new Request("http://local", { method: "POST", body: JSON.stringify(record.payload) }), actor, sub);
+      const parsed = await saved.json() as { id?: string };
+      if (parsed.id) ids.push(parsed.id);
+    }
     if (record.kind === "inspection") {
       const saved = await saveInspection(new Request("http://local", { method: "POST", body: JSON.stringify(record.payload) }), actor, sub, text(record.id, 80));
       const parsed = await saved.json() as { id?: string };

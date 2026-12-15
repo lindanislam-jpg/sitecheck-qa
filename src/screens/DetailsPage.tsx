@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Navigate, useNavigate } from "../paths";
 import { DEFAULT_MANAGER, INSPECTION_TYPES, INSPECTORS, SAMPLE_JOINT, typeById } from "../catalog";
 import { Page, useTitle } from "../components/Shell";
@@ -23,6 +23,7 @@ const emptyForm = (): DraftInput => ({
 export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
   useTitle(mode === "create" ? "New inspection" : "Inspection details");
   const { id } = useParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const { inspections, clients, projects, branding, createDraft, saveDraft, createClient, createProject, togglePin } = useYard();
   const existing = inspections.find((inspection) => inspection.id === id);
@@ -38,7 +39,7 @@ export function DetailsPage({ mode }: { mode: "create" | "edit" }) {
           managerName: existing.managerName,
           inspectionDate: existing.inspectionDate,
         }
-      : { ...emptyForm(), inspectorName: branding.inspectorName || INSPECTORS[0] || "" },
+      : { ...emptyForm(), projectId: params.get("project") || "", inspectorName: branding.inspectorName || INSPECTORS[0] || "" },
   );
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);

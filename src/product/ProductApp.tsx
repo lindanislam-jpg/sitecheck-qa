@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { INSPECTION_TYPES } from "../catalog";
+import { CameraActions } from "../components/CameraActions";
 import { LOCATION_PRESETS } from "../location";
+import { ProjectEditor, ProjectHome, ProjectList, ProjectSummary, attachInspectionPhoto, flushPhotoQueue } from "./CompanyProjects";
 import { buildReportPdf } from "../pdf";
 import type { Assignee, Branding, Inspection, InspectionType, Ncr, Project } from "../types";
 
@@ -332,6 +334,11 @@ function Dashboard() {
       <p className="lede" data-testid="account-state">{readonly ? (session.status === "pending" ? PENDING_COPY : "This company account is not active.") : "Slam Witness is active for this company."}</p>
       {readonly && session.paymentUrl ? <a className="btn btn-gold" href={session.paymentUrl} target="_blank" rel="noopener noreferrer" data-testid="pay-now">Pay now</a> : null}
       {session.platformOwner ? <p><Link className="text-link" to="/admin" data-testid="admin-link">Company accounts</Link></p> : null}
+      <div className="btn-row">
+        <Link className="btn btn-gold" to="/projects/new" data-testid="new-project">+ New project</Link>
+        {readonly ? null : <Link className="btn btn-navy" to="/inspect" data-testid="new-paid-inspection">New inspection</Link>}
+      </div>
+      <ProjectSummary />
       {error ? <div className="errors">{error}</div> : null}
       <h2 className="section-label">Locations</h2>
       {locations.map((location) => <p key={location.id}>{location.location_type} · {location.location_name}</p>)}
@@ -348,7 +355,6 @@ function Dashboard() {
       )}
       <h2 className="section-label">Inspections</h2>
       {inspections.map((inspection) => <p key={inspection.id}>{inspection.report_number} · {inspection.status}</p>)}
-      {readonly ? null : <Link className="btn btn-gold" to="/inspect" data-testid="new-paid-inspection">New inspection</Link>}
       {(session.role === "owner" || session.role === "admin") && !readonly ? (
         <form className="stack" onSubmit={(event) => void inviteInspector(event)}>
           <h2 className="section-label">Invite an inspector</h2>
@@ -376,6 +382,7 @@ function DeactivateButton({ onDone }: { onDone: () => void }) {
 
 function Inspect() {
   const type = INSPECTION_TYPES[0] as InspectionType;
+  const [inspectionId] = useState(() => crypto.randomUUID());
   const [reference, setReference] = useState("WJ-1");
   const [area, setArea] = useState("Bay 1");
   const [verdicts, setVerdicts] = useState<Record<string, string>>({});
@@ -383,7 +390,7 @@ function Inspect() {
   const [report, setReport] = useState("");
   async function save(online: boolean) {
     const payload = {
-      id: crypto.randomUUID(),
+      id: inspectionId,
       typeId: type.id,
       reference,
       area,
@@ -412,6 +419,7 @@ function Inspect() {
       await api("inspections", { method: "POST", body: JSON.stringify(payload) });
     }
     localStorage.removeItem("slam-sync");
+    await flushPhotoQueue();
     setNote("Synced.");
   }
   async function pdf() {
@@ -470,6 +478,18 @@ function Inspect() {
             <button type="button" className="btn btn-ghost" onClick={() => setVerdicts({ ...verdicts, [item.id]: "pass" })}>Pass</button>
             <button type="button" className="btn btn-ghost" data-testid={`fail-${item.id}`} onClick={() => setVerdicts({ ...verdicts, [item.id]: "fail" })}>Fail</button>
           </div>
+          <CameraActions
+            testId={item.id}
+            onPhoto={async (blob) => {
+              await save(navigator.onLine);
+              try {
+                await attachInspectionPhoto(inspectionId, item.id, blob);
+                setNote("");
+              } catch (caught) {
+                setNote(caught instanceof Error ? caught.message : "The photo could not be stored.");
+              }
+            }}
+          />
         </div>
       ))}
       {note ? <p data-testid="sync-note">{note}</p> : null}
@@ -572,6 +592,10 @@ export function ProductApp() {
       <Route path="/pending" element={<Pending />} />
       <Route path="/admin" element={<Admin />} />
       <Route path="/app" element={<Dashboard />} />
+      <Route path="/projects" element={<Frame><ProjectList /></Frame>} />
+      <Route path="/projects/new" element={<Frame><ProjectEditor mode="create" /></Frame>} />
+      <Route path="/projects/:id/edit" element={<Frame><ProjectEditor mode="edit" /></Frame>} />
+      <Route path="/projects/:id" element={<Frame><ProjectHome /></Frame>} />
       <Route path="/inspect" element={<Inspect />} />
       <Route path="/privacy" element={<Privacy />} />
       <Route path="/delete" element={<DeleteAccount />} />

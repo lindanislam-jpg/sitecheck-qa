@@ -73,6 +73,9 @@ export interface Project {
   scope: string;
   createdAt: string;
   pinned: boolean;
+  startDate?: string;
+  assigneeName?: string;
+  status?: "active" | "archived";
 }
 
 export interface Directory {
@@ -140,6 +143,7 @@ export interface PhotoRecord {
   name: string;
   createdAt: string;
   blob: Blob;
+  caption?: string;
 }
 
 export interface Counters {

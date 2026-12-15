@@ -6,6 +6,9 @@ import { DetailsPage } from "./screens/DetailsPage";
 import { InspectionDetail } from "./screens/InspectionDetail";
 import { NcrDetail } from "./screens/NcrDetail";
 import { PlansPage } from "./screens/PlansPage";
+import { ProjectFormPage } from "./screens/ProjectFormPage";
+import { ProjectPage } from "./screens/ProjectPage";
+import { ProjectsPage } from "./screens/ProjectsPage";
 import { SettingsPage } from "./screens/SettingsPage";
 import { Registers } from "./screens/Registers";
 import { ReviewPage } from "./screens/ReviewPage";
@@ -47,6 +50,10 @@ export function App() {
       <Routes>
         <Route path="/demo" element={<DemoRoot />}>
           <Route index element={<Dashboard />} />
+          <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/new" element={<ProjectFormPage mode="create" />} />
+          <Route path="projects/:id/edit" element={<ProjectFormPage mode="edit" />} />
+          <Route path="projects/:id" element={<ProjectPage />} />
           <Route path="inspect/new" element={<DetailsPage mode="create" />} />
           <Route path="inspect/:id/details" element={<DetailsPage mode="edit" />} />
           <Route path="inspect/:id/review" element={<ReviewPage />} />

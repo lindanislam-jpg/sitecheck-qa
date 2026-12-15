@@ -291,14 +291,15 @@ export async function createProject(input: {
   location: string;
   locationType: string;
   locationName: string;
+  startDate?: string;
+  assigneeName?: string;
 }): Promise<{ directory: Directory; project: Project }> {
   const directory = await requireDirectory();
   const client = directory.clients.find((entry) => entry.id === input.clientId);
   if (!client) throw new Error("Choose a client.");
   const name = input.name.trim();
-  const code = input.code.trim();
+  const code = input.code.trim() || `PRJ-${new Date().getFullYear()}-${String(directory.projects.length + 1).padStart(3, "0")}`;
   if (name.length < 2) throw new Error("Enter the project name.");
-  if (code.length < 2) throw new Error("Enter the project reference.");
   const project: Project = {
     id: crypto.randomUUID(),
     code: code.slice(0, 40),
@@ -313,8 +314,41 @@ export async function createProject(input: {
     scope: "",
     createdAt: new Date().toISOString(),
     pinned: false,
+    startDate: (input.startDate ?? "").trim().slice(0, 20),
+    assigneeName: (input.assigneeName ?? "").trim().slice(0, 80),
+    status: "active",
   };
   const next = { ...directory, projects: [...directory.projects, project] };
+  await putDirectory(next);
+  return { directory: next, project };
+}
+
+export async function updateProject(
+  projectId: string,
+  patch: Partial<Pick<Project, "name" | "code" | "clientId" | "location" | "locationType" | "locationName" | "startDate" | "assigneeName" | "status" | "pinned">>,
+): Promise<{ directory: Directory; project: Project }> {
+  const directory = await requireDirectory();
+  const current = directory.projects.find((project) => project.id === projectId);
+  if (!current) throw new Error("That project was not found.");
+  const client = patch.clientId ? directory.clients.find((entry) => entry.id === patch.clientId) : directory.clients.find((entry) => entry.id === current.clientId);
+  if (patch.clientId && !client) throw new Error("Choose a client.");
+  const name = (patch.name ?? current.name).trim();
+  if (name.length < 2) throw new Error("Enter the project name.");
+  const project: Project = {
+    ...current,
+    ...patch,
+    name: name.slice(0, 80),
+    code: (patch.code ?? current.code).trim().slice(0, 40) || current.code,
+    clientId: client?.id ?? current.clientId,
+    client: client?.name ?? current.client,
+    locationType: (patch.locationType ?? current.locationType).trim().slice(0, 40),
+    locationName: (patch.locationName ?? current.locationName).trim().slice(0, 120),
+    location: (patch.location ?? current.location).trim().slice(0, 120),
+    startDate: (patch.startDate ?? current.startDate ?? "").trim().slice(0, 20),
+    assigneeName: (patch.assigneeName ?? current.assigneeName ?? "").trim().slice(0, 80),
+    status: patch.status === "archived" ? "archived" : patch.status === "active" ? "active" : current.status ?? "active",
+  };
+  const next = { ...directory, projects: directory.projects.map((entry) => (entry.id === projectId ? project : entry)) };
   await putDirectory(next);
   return { directory: next, project };
 }
@@ -503,6 +537,51 @@ export async function addPhoto(inspectionId: string, itemId: string, blob: Blob,
       inspections.put(next);
       done({ inspection: next, photo });
     };
+  });
+}
+
+export async function addProjectPhoto(projectId: string, blob: Blob, name: string, caption = ""): Promise<PhotoRecord> {
+  const db = await openDb();
+  const existing = await listPhotos(`project:${projectId}`);
+  if (existing.length >= 24) throw new Error("Twenty-four photos on a project is the limit.");
+  const photo: PhotoRecord = {
+    id: crypto.randomUUID(),
+    inspectionId: `project:${projectId}`,
+    itemId: "project",
+    name: name || "photo.jpg",
+    createdAt: new Date().toISOString(),
+    blob,
+    caption: caption.slice(0, 200),
+  };
+  await withTx(db, ["photos"], "readwrite", (tx, done) => {
+    tx.objectStore("photos").put(photo);
+    done(photo);
+  });
+  return photo;
+}
+
+export async function updatePhotoCaption(photoId: string, caption: string): Promise<void> {
+  const db = await openDb();
+  await withTx(db, ["photos"], "readwrite", (tx, done, fail) => {
+    const photos = tx.objectStore("photos");
+    const request = photos.get(photoId);
+    request.onsuccess = () => {
+      const photo = request.result as PhotoRecord | undefined;
+      if (!photo) {
+        fail(new Error("That photo was not found."));
+        return;
+      }
+      photos.put({ ...photo, caption: caption.trim().slice(0, 200) });
+      done(undefined);
+    };
+  });
+}
+
+export async function deleteStoredPhoto(photoId: string): Promise<void> {
+  const db = await openDb();
+  await withTx(db, ["photos"], "readwrite", (tx, done) => {
+    tx.objectStore("photos").delete(photoId);
+    done(undefined);
   });
 }
 
