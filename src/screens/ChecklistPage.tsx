@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { projectById, typeById } from "../catalog";
+import { useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "../paths";
+import { typeById } from "../catalog";
+import { CameraActions } from "../components/CameraActions";
+import { MarkupPad } from "../components/MarkupPad";
+import { PriorityPicker } from "../components/Priority";
 import { Page, useTitle } from "../components/Shell";
 import { listPhotos } from "../db";
-import { compressImage, samplePhoto } from "../images";
+import { samplePhoto } from "../images";
 import { tally } from "../logic";
 import { useYard } from "../store";
-import type { Inspection, PhotoRecord, Response, Severity, Verdict } from "../types";
+import type { Inspection, PhotoRecord, Priority, Response, Severity, Verdict } from "../types";
 
 function Thumb({ photo, onRemove }: { photo: PhotoRecord; onRemove: () => void }) {
   const [url, setUrl] = useState("");
@@ -27,16 +31,14 @@ export function ChecklistPage() {
   useTitle("Checklist");
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const { inspections, saveDraft, addPhoto, removePhoto } = useYard();
+  const { inspections, projects, saveDraft, addPhoto, removePhoto, updatePhotoCaption } = useYard();
   const saved = inspections.find((inspection) => inspection.id === id);
   const [draft, setDraft] = useState<Inspection | null>(saved ?? null);
   const [photos, setPhotos] = useState<PhotoRecord[]>([]);
   const [saveLabel, setSaveLabel] = useState("Saved");
   const [itemError, setItemError] = useState<Record<string, string>>({});
   const removed = useRef(new Set<string>());
-  const targetItem = useRef<string | null>(null);
-  const cameraRef = useRef<HTMLInputElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [markup, setMarkup] = useState<{ itemId: string; blob: Blob; name: string } | null>(null);
 
   useEffect(() => {
     let cancel = false;
@@ -78,7 +80,7 @@ export function ChecklistPage() {
   }
   if (saved.status === "submitted") return <Navigate to={`/inspections/${saved.id}`} replace />;
 
-  const project = projectById(draft.projectId);
+  const project = projects.find((entry) => entry.id === draft.projectId);
   const type = typeById(draft.typeId);
   if (!project || !type) return <Page narrow><h1 className="page-title">Record not found</h1></Page>;
 
@@ -98,39 +100,24 @@ export function ChecklistPage() {
     );
   }
 
-  async function onFile(file: File | undefined) {
-    const itemId = targetItem.current;
-    if (!file || !itemId) return;
-    setItemError((current) => ({ ...current, [itemId]: "" }));
-    try {
-      const blob = await compressImage(file);
-      const stored = await addPhoto(draft!.id, itemId, blob, file.name || "photo.jpg");
-      setDraft((current) =>
-        current
-          ? {
-              ...current,
-              responses: current.responses.map((response) =>
-                response.itemId === itemId
-                  ? { ...response, photoIds: [...response.photoIds, stored.photo.id] }
-                  : response,
-              ),
-            }
-          : current,
-      );
-      setPhotos((current) => [...current, stored.photo]);
-    } catch (caught) {
-      setItemError((current) => ({
-        ...current,
-        [itemId]: caught instanceof Error ? caught.message : "The photo could not be stored.",
-      }));
-    }
-  }
-
   async function useSample(itemId: string) {
     setItemError((current) => ({ ...current, [itemId]: "" }));
     try {
       const blob = await samplePhoto();
-      const stored = await addPhoto(draft!.id, itemId, blob, "weld-toe.jpg");
+      setMarkup({ itemId, blob, name: "weld-toe.jpg" });
+    } catch (caught) {
+      setItemError((current) => ({
+        ...current,
+        [itemId]: caught instanceof Error ? caught.message : "The sample photo could not be stored.",
+      }));
+    }
+  }
+
+  async function saveMarkup(blob: Blob) {
+    if (!markup || !draft) return;
+    const itemId = markup.itemId;
+    try {
+      const stored = await addPhoto(draft.id, itemId, blob, markup.name);
       setDraft((current) =>
         current
           ? {
@@ -144,10 +131,12 @@ export function ChecklistPage() {
           : current,
       );
       setPhotos((current) => [...current, stored.photo]);
+      setMarkup(null);
     } catch (caught) {
+      setMarkup(null);
       setItemError((current) => ({
         ...current,
-        [itemId]: caught instanceof Error ? caught.message : "The sample photo could not be stored.",
+        [itemId]: caught instanceof Error ? caught.message : "The photo could not be stored.",
       }));
     }
   }
@@ -163,6 +152,7 @@ export function ChecklistPage() {
 
   return (
     <Page narrow barred>
+      {markup ? <MarkupPad blob={markup.blob} onCancel={() => setMarkup(null)} onSave={(blob) => void saveMarkup(blob)} /> : null}
       <p className="kicker">{draft.reportNumber}</p>
       <h1 className="page-title">{type.shortName}</h1>
       <p className="lede">{project.name}. {draft.reference || "No reference"} · {draft.area || "No area"}</p>
@@ -199,7 +189,12 @@ export function ChecklistPage() {
                     aria-checked={verdict === option}
                     className={option === "pass" ? "is-pass" : option === "fail" ? "is-fail" : "is-na"}
                     data-testid={`verdict-${item.id}-${option}`}
-                    onClick={() => update(item.id, { verdict: option })}
+                    onClick={() =>
+                      update(item.id, {
+                        verdict: option,
+                        priority: option === "fail" && (response?.priority ?? "N/A") === "N/A" ? "Medium" : response?.priority,
+                      })
+                    }
                   >
                     {option === "na" ? "N/A" : option === "pass" ? "Pass" : "Fail"}
                   </button>
@@ -221,7 +216,12 @@ export function ChecklistPage() {
                       </button>
                     ))}
                   </div>
-                  <p className="ncr-hint">Submitting will raise an NCR at this severity.</p>
+                  <PriorityPicker
+                    value={response?.priority ?? "Medium"}
+                    label={`Priority for ${item.title}`}
+                    onChange={(priority: Priority) => update(item.id, { priority })}
+                  />
+                  <p className="ncr-hint">Submitting will raise an NCR at this severity and priority.</p>
                 </>
               ) : null}
               <label className="field">
@@ -237,8 +237,8 @@ export function ChecklistPage() {
               {itemPhotos.length > 0 ? (
                 <div className="photos">
                   {itemPhotos.map((photo) => (
+                    <div className="photo-card" key={photo.id}>
                     <Thumb
-                      key={photo.id}
                       photo={photo}
                       onRemove={() => {
                         removed.current.add(photo.id);
@@ -258,56 +258,32 @@ export function ChecklistPage() {
                         void removePhoto(draft.id, photo.id);
                       }}
                     />
+                    <input
+                      className="input"
+                      placeholder="Caption"
+                      defaultValue={photo.caption || ""}
+                      data-testid={`caption-${photo.id}`}
+                      onBlur={(event) => void updatePhotoCaption(photo.id, event.target.value)}
+                    />
+                    </div>
                   ))}
                 </div>
               ) : null}
-              <div className="photo-actions">
-                <button
-                  type="button"
-                  data-testid={`camera-${item.id}`}
-                  onClick={() => {
-                    targetItem.current = item.id;
-                    if (cameraRef.current) cameraRef.current.value = "";
-                    cameraRef.current?.click();
-                  }}
-                >
-                  Camera
-                </button>
-                <button
-                  type="button"
-                  data-testid={`upload-${item.id}`}
-                  onClick={() => {
-                    targetItem.current = item.id;
-                    if (fileRef.current) fileRef.current.value = "";
-                    fileRef.current?.click();
-                  }}
-                >
-                  Upload
-                </button>
-                <button type="button" data-testid={`sample-photo-${item.id}`} onClick={() => void useSample(item.id)}>
-                  Sample
-                </button>
-              </div>
+              <CameraActions
+                testId={item.id}
+                onPhoto={async (blob, name) => {
+                  setItemError((current) => ({ ...current, [item.id]: "" }));
+                  setMarkup({ itemId: item.id, blob, name });
+                }}
+              />
+              <button type="button" className="btn btn-ghost" data-testid={`sample-photo-${item.id}`} onClick={() => void useSample(item.id)}>
+                Sample
+              </button>
               {itemError[item.id] ? <p className="item-error">{itemError[item.id]}</p> : null}
             </article>
           );
         })}
       </div>
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        hidden
-        onChange={(event) => void onFile(event.target.files?.[0])}
-      />
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(event) => void onFile(event.target.files?.[0])}
-      />
       <div className="actionbar">
         <div className="actionbar-inner">
           <div className="actionbar-copy">
