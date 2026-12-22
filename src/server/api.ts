@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import Stripe from "stripe";
 import { sql } from "./db";
 import {
@@ -153,7 +154,48 @@ async function issueSession(userId: string): Promise<string> {
   return token;
 }
 
-function publicUser(actor: Actor, sub: SubscriptionState) {
+function ownerSecret(): string {
+  const secret = process.env.SLAM_OWNER_PASSWORD?.trim() ?? "";
+  return secret.length >= 10 ? secret : "";
+}
+
+function sameSecret(given: string, secret: string): boolean {
+  const left = Buffer.from(sha256(given));
+  const right = Buffer.from(sha256(secret));
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+async function ownerReady(actor: Actor): Promise<boolean> {
+  if (!isPlatformOwner(actor.email)) return false;
+  const secret = ownerSecret();
+  if (!secret) return false;
+  const rows = await sql<{ password_hash: string }>("select password_hash from users where id = $1", [actor.id]);
+  return Boolean(rows[0] && await checkPassword(secret, rows[0].password_hash));
+}
+
+async function ensureOwner(email: string, secret: string): Promise<Actor> {
+  const passwordHash = await hashPassword(secret);
+  const existing = await sql<{ id: string; company_id: string; email: string; name: string; role: string }>(
+    "select id, company_id, email, name, role from users where email = $1",
+    [email],
+  );
+  if (existing[0]) {
+    await sql("update users set password_hash = $1 where id = $2", [passwordHash, existing[0].id]);
+    return { id: existing[0].id, companyId: existing[0].company_id, email: existing[0].email, name: existing[0].name, role: existing[0].role };
+  }
+  const companyId = crypto.randomUUID();
+  const userId = crypto.randomUUID();
+  await sql("insert into companies (id, name, location_word) values ($1,'Slam Witness','Yard')", [companyId]);
+  await sql(
+    "insert into users (id, company_id, email, name, role, password_hash) values ($1,$2,$3,'Owner','owner',$4)",
+    [userId, companyId, email, passwordHash],
+  );
+  await sql("insert into counters (company_id, next_report, next_ncr) values ($1,1,1)", [companyId]);
+  await sql("insert into subscriptions (company_id, plan, status) values ($1,'paid','active')", [companyId]);
+  return { id: userId, companyId, email, name: "Owner", role: "owner" };
+}
+
+function publicUser(actor: Actor, sub: SubscriptionState, platformOwner = false) {
   return {
     id: actor.id,
     email: actor.email,
@@ -165,7 +207,7 @@ function publicUser(actor: Actor, sub: SubscriptionState) {
     status: sub.status,
     periodEnd: sub.periodEnd,
     pilotReportType: sub.pilotReportType,
-    platformOwner: isPlatformOwner(actor.email),
+    platformOwner,
     paymentUrl: paymentLinkFor(actor.email, actor.companyId),
     account: accountLabel(sub),
   };
@@ -209,7 +251,7 @@ export async function handleApi(request: Request, path: string): Promise<Respons
     if (path === "sync" && method === "POST") return await syncPush(request, actor, sub);
     if (path === "billing/checkout" && method === "POST") return await checkout(request, actor, sub);
     if (path === "billing/deactivate" && method === "POST") return await deactivate(actor);
-    if (path === "billing/status" && method === "GET") return json({ subscription: publicUser(actor, sub) });
+    if (path === "billing/status" && method === "GET") return json({ subscription: publicUser(actor, sub, await ownerReady(actor)) });
     if (path === "billing/confirm" && method === "POST") return await confirmCheckout(request, actor);
     if (path === "admin/companies" && method === "GET") return await listAdminCompanies(actor);
     if (path === "admin/companies" && method === "POST") return await setCompanyAccess(request, actor);
@@ -239,6 +281,7 @@ async function signup(request: Request): Promise<Response> {
   if (companyName.length < 2 || name.length < 2 || !email.includes("@") || password.length < 10) {
     return json({ error: "Enter a company, your name, a valid email and a password of at least 10 characters." }, 400);
   }
+  if (isPlatformOwner(email)) return json({ error: "That email cannot be used to create a company." }, 403);
   const existing = await sql("select id from users where email = $1", [email]);
   if (existing[0]) return json({ error: "That email already has an account." }, 409);
   const companyId = crypto.randomUUID();
@@ -271,6 +314,13 @@ async function login(request: Request): Promise<Response> {
   const body = await readJson(request);
   const email = text(body.email, 160).toLowerCase();
   const password = text(body.password, 200);
+  if (isPlatformOwner(email)) {
+    const secret = ownerSecret();
+    if (!secret || !sameSecret(password, secret)) return json({ error: "Email or password is wrong." }, 401);
+    const actor = await ensureOwner(email, secret);
+    const token = await issueSession(actor.id);
+    return json({ user: publicUser(actor, await subscriptionOf(actor.companyId), true) }, 200, { "set-cookie": sessionCookie(token, 60 * 60 * 24 * 30) });
+  }
   const rows = await sql<{ id: string; company_id: string; email: string; name: string; role: string; password_hash: string }>(
     "select id, company_id, email, name, role, password_hash from users where email = $1",
     [email],
@@ -279,7 +329,7 @@ async function login(request: Request): Promise<Response> {
   if (!row || !(await checkPassword(password, row.password_hash))) return json({ error: "Email or password is wrong." }, 401);
   const actor: Actor = { id: row.id, companyId: row.company_id, email: row.email, name: row.name, role: row.role };
   const token = await issueSession(row.id);
-  return json({ user: publicUser(actor, await subscriptionOf(actor.companyId)) }, 200, { "set-cookie": sessionCookie(token, 60 * 60 * 24 * 30) });
+  return json({ user: publicUser(actor, await subscriptionOf(actor.companyId), await ownerReady(actor)) }, 200, { "set-cookie": sessionCookie(token, 60 * 60 * 24 * 30) });
 }
 
 async function logout(request: Request): Promise<Response> {
@@ -294,7 +344,7 @@ async function forgot(request: Request): Promise<Response> {
   const body = await readJson(request);
   const email = text(body.email, 160).toLowerCase();
   const rows = await sql<{ id: string }>("select id from users where email = $1", [email]);
-  const user = rows[0];
+  const user = isPlatformOwner(email) ? undefined : rows[0];
   let devLink: string | undefined;
   if (user) {
     const token = newToken();
@@ -317,6 +367,8 @@ async function resetPassword(request: Request): Promise<Response> {
   );
   const user = rows[0];
   if (!user) return json({ error: "This reset link is no longer valid." }, 400);
+  const owner = await sql<{ email: string }>("select email from users where id = $1", [user.id]);
+  if (owner[0] && isPlatformOwner(owner[0].email)) return json({ error: "This reset link is no longer valid." }, 400);
   await sql("update users set password_hash = $1, reset_token_hash = null, reset_expires = null where id = $2", [await hashPassword(password), user.id]);
   return json({ ok: true });
 }
@@ -325,7 +377,7 @@ async function me(request: Request): Promise<Response> {
   const actor = await actorFrom(request);
   if (!actor) return json({ user: null });
   const companies = await sql<{ name: string; location_word: string }>("select name, location_word from companies where id = $1", [actor.companyId]);
-  return json({ user: publicUser(actor, await subscriptionOf(actor.companyId)), company: companies[0] ?? null });
+  return json({ user: publicUser(actor, await subscriptionOf(actor.companyId), await ownerReady(actor)), company: companies[0] ?? null });
 }
 
 async function createInvite(request: Request, actor: Actor, sub: SubscriptionState): Promise<Response> {
@@ -789,7 +841,7 @@ async function deactivate(actor: Actor): Promise<Response> {
 }
 
 async function listAdminCompanies(actor: Actor): Promise<Response> {
-  if (!isPlatformOwner(actor.email)) return json({ error: "This screen is for the Slam Witness owner." }, 403);
+  if (!(await ownerReady(actor))) return json({ error: "This screen is for the Slam Witness owner." }, 403);
   const rows = await sql<{
     id: string;
     name: string;
@@ -819,7 +871,7 @@ async function listAdminCompanies(actor: Actor): Promise<Response> {
 }
 
 async function setCompanyAccess(request: Request, actor: Actor): Promise<Response> {
-  if (!isPlatformOwner(actor.email)) return json({ error: "This screen is for the Slam Witness owner." }, 403);
+  if (!(await ownerReady(actor))) return json({ error: "This screen is for the Slam Witness owner." }, 403);
   const body = await readJson(request);
   const companyId = text(body.companyId, 80);
   const action = text(body.action, 20);

@@ -38,13 +38,17 @@ describe("company isolation", () => {
       locationWord: "Plant",
     });
     const otherCookie = cookieFrom(other);
-    const owner = await call("auth/signup", {
+    process.env.SLAM_OWNER_PASSWORD = "correct-horse";
+    const ownerSignup = await call("auth/signup", {
       companyName: "Slam Witness",
       name: "Lindan",
       email: "lindanislam@gmail.com",
       password: "correct-horse",
       locationWord: "Yard",
     });
+    expect(ownerSignup.status).toBe(403);
+    const owner = await call("auth/login", { email: "lindanislam@gmail.com", password: "correct-horse" });
+    expect(owner.status).toBe(200);
     const ownerCookie = cookieFrom(owner);
 
     const blocked = await call("locations", { locationType: "Factory", locationName: "Factory record - Durban Plant 2" }, cookie);
