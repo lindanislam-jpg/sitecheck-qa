@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import Stripe from "stripe";
+import { typeById } from "../catalog";
 import { sql } from "./db";
 import {
   SESSION_COOKIE,
@@ -471,6 +472,24 @@ async function listInspections(actor: Actor): Promise<Response> {
   return json({ inspections: rows });
 }
 
+function submitProblem(body: Record<string, unknown>, typeId: string, responses: unknown[], signature: string): string | null {
+  const type = typeById(typeId);
+  if (!type) return "Choose an inspection type.";
+  if (text(body.reference, 80).length < 2) return "Enter the joint or hold-point reference.";
+  if (text(body.area, 120).length < 2) return "Enter the area.";
+  if ((text(body.inspectorName, 80) || "").length < 2) return "Enter the inspector.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text(body.inspectionDate, 20))) return "Enter the inspection date.";
+  for (const item of type.items) {
+    const response = responses.find((entry) => entry && typeof entry === "object" && (entry as { itemId?: unknown }).itemId === item.id) as { verdict?: unknown; comment?: unknown } | undefined;
+    const verdict = typeof response?.verdict === "string" ? response.verdict : "";
+    if (verdict !== "pass" && verdict !== "fail" && verdict !== "na") return `${item.code} is not answered.`;
+    const comment = typeof response?.comment === "string" ? response.comment.trim() : "";
+    if (verdict === "fail" && comment.length < 3) return `${item.code} needs a description of what was found.`;
+  }
+  if (!signature.startsWith("data:image/")) return "Inspector signature is required.";
+  return null;
+}
+
 async function saveInspection(request: Request, actor: Actor, sub: SubscriptionState, existingId?: string): Promise<Response> {
   const blocked = requireFull(sub);
   if (blocked) return blocked;
@@ -485,6 +504,12 @@ async function saveInspection(request: Request, actor: Actor, sub: SubscriptionS
   if (responses.length > 150_000) return json({ error: "That inspection is too large." }, 413);
   const signature = text(body.inspectorSignature, 200000);
   const status = text(body.status, 20) || "draft";
+  if (status !== "draft" && status !== "submitted") return json({ error: "Save a draft or submit the inspection." }, 400);
+  if (current[0] && current[0].status !== "draft") return json({ error: "A submitted inspection cannot be changed." }, 409);
+  if (status === "submitted") {
+    const problem = submitProblem(body, typeId || "weld-visual", responseList, signature);
+    if (problem) return json({ error: problem }, 400);
+  }
   if (!current[0]) {
     const seq = await sql<{ used: number }>("update counters set next_report = next_report + 1 where company_id = $1 returning next_report - 1 as used", [actor.companyId]);
     const year = new Date().getFullYear();

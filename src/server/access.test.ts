@@ -110,6 +110,46 @@ describe("company isolation", () => {
     const photo = await call("photos", { inspectionId: "none", content: "x".repeat(1_800_001) }, cookie);
     expect(photo.status).toBe(413);
 
+    const inspectionId = crypto.randomUUID();
+    const incomplete = await call("inspections", {
+      id: inspectionId,
+      typeId: "weld-visual",
+      status: "submitted",
+      reference: "WJ-1",
+      area: "Bay 1",
+      inspectorName: "Aoife Kernan",
+      inspectionDate: "2026-12-15",
+      inspectorSignature: "data:image/png;base64,abc",
+      responses: [],
+    }, cookie);
+    expect(incomplete.status).toBe(400);
+    const responses = ["wvi-01", "wvi-02", "wvi-03", "wvi-04", "wvi-05", "wvi-06", "wvi-07", "wvi-08", "wvi-09", "wvi-10"].map((itemId) => ({
+      itemId,
+      verdict: "pass",
+      comment: "",
+    }));
+    const submitted = await call("inspections", {
+      id: inspectionId,
+      typeId: "weld-visual",
+      status: "submitted",
+      reference: "WJ-1",
+      area: "Bay 1",
+      inspectorName: "Aoife Kernan",
+      inspectionDate: "2026-12-15",
+      inspectorSignature: "data:image/png;base64,abc",
+      responses,
+    }, cookie);
+    expect(submitted.status).toBe(201);
+    const rewrite = await call(`inspections/${inspectionId}`, {
+      status: "draft",
+      reference: "CHANGED",
+      area: "Bay 9",
+      inspectorName: "Aoife Kernan",
+      inspectionDate: "2026-12-15",
+      responses,
+    }, cookie, "PATCH");
+    expect(rewrite.status).toBe(409);
+
     const canceled = await call("admin/companies", { companyId: signupBody.user.companyId, action: "deactivate" }, ownerCookie);
     expect(canceled.status).toBe(200);
     const after = await call("locations", { locationType: "Site", locationName: "Site record" }, cookie);
